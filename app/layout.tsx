@@ -7,7 +7,7 @@ const body = Inter({ subsets: ["latin"], variable: "--font-body", display: "swap
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap" });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://abhinav0singh.vercel.app"),
+  metadataBase: new URL("https://abhinav-portfolio-drab.vercel.app"),
   title: "Abhinav Singh — Backend & Systems Engineer",
   description:
     "Abhinav Singh builds backend and systems software where correctness under failure matters. TitanServer, TaxSaathi, RailCache, BankingTransactionSystem.",
