@@ -253,3 +253,20 @@ html.lenis, html.lenis body { height: auto; }
 }
 .backend-copy h3, .mini-card h3, .project-title-wrap h3 { overflow-wrap: anywhere; }
 .backend-copy h3 { font-size: clamp(21px, 6.2vw, 30px); }
+
+/* ================= PRODUCT TABS ================= */
+.product-tabs { position: absolute; z-index: 8; top: 100px; left: max(32px, calc((100vw - 1160px) / 2)); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.product-tabs-label { margin-right: 10px; color: var(--faint); font: 10px var(--mono); text-transform: uppercase; letter-spacing: .14em; }
+.product-tabs button { display: inline-flex; align-items: center; gap: 9px; padding: 10px 14px; border: 1px solid var(--line-strong); background: rgba(5,7,10,.7); backdrop-filter: blur(8px); color: var(--muted); font: 600 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; transition: color .2s ease, border-color .2s ease, background .2s ease; }
+.product-tabs button b { color: var(--faint); font-weight: 400; }
+.product-tabs button:hover { color: var(--text); border-color: var(--lime); }
+.product-tabs button.is-active { color: var(--bg); background: var(--lime); border-color: var(--lime); }
+.product-tabs button.is-active b { color: rgba(5,7,10,.55); }
+.cinema-static.rail-fly .product-tabs { position: relative; top: auto; left: auto; z-index: 6; margin-bottom: 26px; }
+.cinema-static.rail-fly .cinema-sticky { flex-direction: column; }
+.ai-toggle { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line-strong); background: rgba(0,0,0,.25); color: var(--muted); font: 600 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; cursor: pointer; text-align: left; }
+.ai-toggle i { flex: none; width: 28px; height: 15px; border: 1px solid var(--line-strong); border-radius: 9px; position: relative; }
+.ai-toggle i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--orange); transition: transform .2s ease; }
+.ai-toggle.is-on { color: var(--text); border-color: rgba(255,150,111,.5); }
+.ai-toggle.is-on i::after { transform: translateX(13px); }
+@media (max-width: 840px) { .product-tabs { top: 84px; left: 20px; right: 20px; } .product-tabs-label { display: none; } }

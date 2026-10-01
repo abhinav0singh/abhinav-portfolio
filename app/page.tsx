@@ -3,7 +3,7 @@ import CoderScene from "@/components/CoderScene";
 import CountUp from "@/components/CountUp";
 import Cursor from "@/components/Cursor";
 import LedgerDemo from "@/components/LedgerDemo";
-import RailFlythrough from "@/components/RailFlythrough";
+import ShippedShowcase from "@/components/ShippedShowcase";
 import SmoothScroll from "@/components/SmoothScroll";
 import TiltCard from "@/components/TiltCard";
 import TitanTerminal from "@/components/TitanTerminal";
@@ -116,7 +116,7 @@ export default function Home() {
           </Reveal>
         </section>
 
-        <RailFlythrough live={featuredProjects[1].live ?? featuredProjects[1].href} repo={featuredProjects[1].href} image={featuredProjects[1].image ?? ""} />
+        <ShippedShowcase rail={{ live: featuredProjects[1].live ?? featuredProjects[1].href, repo: featuredProjects[1].href, image: featuredProjects[1].image ?? "" }} tax={{ live: featuredProjects[0].live ?? featuredProjects[0].href, repo: featuredProjects[0].href, image: featuredProjects[0].image ?? "" }} />
 
         <section className="learning-section page-shell" id="approach">
           <Reveal className="section-heading"><div><span className="section-number">05 / Learning builds</span><h2>Not every build<br /><span>needs to be a startup.</span></h2></div><p>These stay visible as part of the learning trail, with less visual weight than the products and systems work above.</p></Reveal>
