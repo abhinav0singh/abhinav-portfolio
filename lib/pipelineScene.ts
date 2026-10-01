@@ -1,0 +1,401 @@
+import * as THREE from "three";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+
+export type SceneState = {
+  /** 0..1 scroll progress through the pinned hero */
+  progress: number;
+  /** 0..1 simulated connection load */
+  load: number;
+};
+
+const FOV = 38;
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** Morph amount (name → pipeline) for a scroll progress value. */
+export const morphAt = (p: number) => smooth(0.12, 0.32, p);
+
+/** Rasterise the name into a point cloud so particles can assemble into it. */
+function sampleName(count: number, stacked: boolean, fontFamily: string) {
+  const lines = stacked ? ["ABHINAV", "SINGH"] : ["ABHINAV SINGH"];
+  let size = stacked ? 300 : 230;
+  const canvas = document.createElement("canvas");
+  canvas.width = stacked ? 1500 : 2600;
+  canvas.height = stacked ? 760 : 360;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.fillStyle = "#fff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `800 ${size}px ${fontFamily}`;
+  const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
+  if (widest > canvas.width * 0.9) {
+    size = Math.floor(size * ((canvas.width * 0.9) / widest));
+    ctx.font = `800 ${size}px ${fontFamily}`;
+  }
+  lines.forEach((line, i) => {
+    const y = canvas.height / 2 + (i - (lines.length - 1) / 2) * size * 1.02;
+    ctx.fillText(line, canvas.width / 2, y);
+  });
+  const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const pts: number[] = [];
+  let minX = width, maxX = 0, minY = height, maxY = 0;
+  for (let y = 0; y < height; y += 3) {
+    for (let x = 0; x < width; x += 3) {
+      if (data[(y * width + x) * 4 + 3] > 128) {
+        pts.push(x, y);
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  const worldWidth = stacked ? 6.4 : 11.5;
+  const scale = worldWidth / (maxX - minX || 1);
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const out = new Float32Array(count * 3);
+  const n = pts.length / 2;
+  for (let i = 0; i < count; i += 1) {
+    const k = Math.floor(Math.random() * n) * 2;
+    out[i * 3] = (pts[k] - cx) * scale + (Math.random() - 0.5) * 0.02;
+    out[i * 3 + 1] = -(pts[k + 1] - cy) * scale + (Math.random() - 0.5) * 0.02;
+    out[i * 3 + 2] = (Math.random() - 0.5) * 0.06;
+  }
+  return { positions: out, worldWidth, worldHeight: (maxY - minY) * scale };
+}
+
+const vertexShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uFlow;
+  uniform float uMorph;
+  uniform float uLoad;
+  uniform float uPixel;
+  uniform vec3 uPointer;
+  uniform float uPointerWeight;
+  attribute vec4 aSeed;
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  float ease(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
+
+  void main() {
+    // ---------- name state ----------
+    vec3 pn = position;
+    pn += vec3(sin(uTime * 0.7 + aSeed.x * 40.0), cos(uTime * 0.6 + aSeed.y * 40.0), sin(uTime * 0.5 + aSeed.z * 40.0)) * 0.018;
+    vec2 away = pn.xy - uPointer.xy;
+    float pd = length(away);
+    pn.xy += normalize(away + 1e-4) * smoothstep(1.1, 0.0, pd) * 0.55 * uPointerWeight;
+    pn.z += smoothstep(1.1, 0.0, pd) * 0.6 * uPointerWeight * (aSeed.w - 0.5);
+
+    // ---------- pipeline state ----------
+    float phase = fract(aSeed.w * 91.7 + aSeed.y * 53.3);
+    float t = fract(phase + uFlow * (0.8 + 0.4 * aSeed.y));
+    vec2 c = (aSeed.xy - 0.5) * 2.0;
+    float laneIdx = floor(aSeed.z * 8.0);
+    float lane = laneIdx / 7.0;
+    float laneY = (lane - 0.5) * 3.6 + sin(uTime * 3.0 + laneIdx * 5.0) * 0.05;
+    float laneZ = (aSeed.w - 0.5) * 0.55;
+    float h = fract(aSeed.z * 37.7 + aSeed.x * 13.1);
+    float hit = step(h, 0.7);
+
+    vec2 yz;
+    if (t < 0.22) {
+      float r = mix(3.2, 0.9, ease(t / 0.22));
+      yz = c * r;
+    } else if (t < 0.5) {
+      float k = ease((t - 0.22) / 0.1);
+      yz = mix(c * 0.9, vec2(laneY, laneZ), k);
+    } else if (t < 0.78) {
+      float u = ease((t - 0.5) / 0.28);
+      vec2 away2 = hit > 0.5 ? vec2(2.35, 0.0) : vec2(-2.45, 0.0);
+      yz = mix(vec2(laneY, laneZ), away2, sin(u * 3.14159));
+    } else {
+      float k = ease((t - 0.78) / 0.22);
+      yz = mix(vec2(laneY, laneZ), vec2(0.0), k);
+    }
+    vec3 pp = vec3((t - 0.5) * 14.0, yz.x, yz.y);
+
+    // ---------- morph ----------
+    float m = ease(uMorph * 1.7 - aSeed.w * 0.7);
+    vec3 swirl = vec3(sin(aSeed.x * 6.28 + uTime), cos(aSeed.y * 6.28 + uTime), sin(aSeed.z * 6.28)) * 2.4;
+    vec3 pos = mix(pn, pp, m) + swirl * sin(m * 3.14159) * 0.9;
+
+    // visibility by load, only once morphed
+    float show = step(fract(aSeed.z * 17.3 + aSeed.x * 5.1), mix(0.12, 1.0, uLoad));
+    float vis = mix(1.0, show, m);
+
+    // colour
+    vec3 nameCol = mix(vec3(0.92, 0.96, 1.0), vec3(0.85, 1.0, 0.4), step(0.86, aSeed.x));
+    vec3 hitCol = vec3(0.85, 1.0, 0.4);
+    vec3 missCol = vec3(1.0, 0.55, 0.38);
+    vec3 workCol = vec3(0.56, 0.72, 1.0);
+    vec3 pipeCol = t < 0.5 ? workCol : (hit > 0.5 ? hitCol : missCol);
+    if (t >= 0.78) pipeCol = hitCol;
+    vColor = mix(nameCol, pipeCol, m);
+    vAlpha = mix(0.9, 0.75, m) * vis;
+
+    vec4 mv = modelViewMatrix * vec4(pos, 1.0);
+    gl_Position = projectionMatrix * mv;
+    float size = mix(1.6, 3.1, m) * (0.6 + aSeed.y * 0.8) * vis;
+    gl_PointSize = uPixel * size * (9.0 / -mv.z);
+  }
+`;
+
+const fragmentShader = /* glsl */ `
+  varying vec3 vColor;
+  varying float vAlpha;
+  void main() {
+    float d = length(gl_PointCoord - 0.5);
+    float a = smoothstep(0.5, 0.0, d);
+    gl_FragColor = vec4(vColor * 1.25, a * a * vAlpha);
+  }
+`;
+
+export function createPipelineScene(mount: HTMLElement, state: SceneState, fontFamily: string) {
+  const mobile = mount.clientWidth < 700;
+  const count = mobile ? 7000 : 15000;
+
+  const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: "high-performance" });
+  renderer.setClearColor(0x030407, 1);
+  mount.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x05070a, 0.022);
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 120);
+
+  const name = sampleName(count, mobile, fontFamily);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(name.positions, 3));
+  const seeds = new Float32Array(count * 4);
+  for (let i = 0; i < seeds.length; i += 1) seeds[i] = Math.random();
+  geometry.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 4));
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 40);
+
+  const uniforms = {
+    uTime: { value: 0 },
+    uFlow: { value: 0 },
+    uMorph: { value: 0 },
+    uLoad: { value: state.load },
+    uPixel: { value: 1 },
+    uPointer: { value: new THREE.Vector3(99, 99, 0) },
+    uPointerWeight: { value: 1 },
+  };
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader,
+    fragmentShader,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  scene.add(new THREE.Points(geometry, material));
+
+  // --- stage hardware: gate rings, worker rails, floor grid, ambient dust ---
+  const structure = new THREE.Group();
+  scene.add(structure);
+  const ringMat = (color: number, opacity: number) => new THREE.LineBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending });
+  const disposables: { dispose(): void }[] = [geometry, material];
+
+  const ring = (x: number, radius: number, color: number) => {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 96; i += 1) {
+      const a = (i / 96) * Math.PI * 2;
+      pts.push(new THREE.Vector3(x, Math.sin(a) * radius, Math.cos(a) * radius));
+    }
+    const g = new THREE.BufferGeometry().setFromPoints(pts);
+    const m = ringMat(color, 0.5);
+    disposables.push(g, m);
+    structure.add(new THREE.LineLoop(g, m));
+  };
+  ring(-7 + 14 * 0.22, 1.0, 0x90b9ff); // accept gate
+  ring(-7 + 14 * 0.22, 1.18, 0x90b9ff);
+  ring(-7 + 14 * 0.5, 2.2, 0xd9ff67); // cache gate
+  ring(-7 + 14 * 0.78, 1.0, 0xd9ff67); // reply gate
+  ring(-7 + 14 * 0.78, 1.18, 0xd9ff67);
+
+  const railPts: THREE.Vector3[] = [];
+  for (let i = 0; i < 8; i += 1) {
+    const y = (i / 7 - 0.5) * 3.6;
+    railPts.push(new THREE.Vector3(-7 + 14 * 0.26, y, 0), new THREE.Vector3(-7 + 14 * 0.5, y, 0));
+  }
+  const railGeo = new THREE.BufferGeometry().setFromPoints(railPts);
+  const railMat = ringMat(0x90b9ff, 0.28);
+  disposables.push(railGeo, railMat);
+  structure.add(new THREE.LineSegments(railGeo, railMat));
+
+  const grid = new THREE.GridHelper(60, 60, 0x1c2630, 0x121a22);
+  grid.position.y = -3.4;
+  (grid.material as THREE.Material).transparent = true;
+  (grid.material as THREE.Material).opacity = 0.55;
+  disposables.push(grid.geometry, grid.material as THREE.Material);
+  structure.add(grid);
+
+  const dustCount = 700;
+  const dustPos = new Float32Array(dustCount * 3);
+  for (let i = 0; i < dustCount; i += 1) {
+    dustPos[i * 3] = (Math.random() - 0.5) * 40;
+    dustPos[i * 3 + 1] = (Math.random() - 0.5) * 16;
+    dustPos[i * 3 + 2] = (Math.random() - 0.5) * 24 - 4;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
+  const dustMat = new THREE.PointsMaterial({ color: 0x5c6c7a, size: 0.035, transparent: true, opacity: 0.55, depthWrite: false });
+  disposables.push(dustGeo, dustMat);
+  const dust = new THREE.Points(dustGeo, dustMat);
+  scene.add(dust);
+
+  // --- post processing ---
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.8, 0.5, 0.22);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+
+  // --- camera rig ---
+  let fitZ = 9;
+  let wideZ = 15;
+  const lookAt = new THREE.Vector3();
+  const rig = (p: number) => {
+    const push = smooth(0, 0.12, p) * 0.7; // slow push-in while name holds
+    const pull = smooth(0.12, 0.32, p);
+    const track = smooth(0.32, 0.66, p);
+    const back = smooth(0.68, 0.82, p);
+    const zName = fitZ - push;
+    const wide = new THREE.Vector3(0, 1.4, wideZ);
+    // tracking shot: low and close, moving with the data
+    const tx = lerp(-6.5, 5, track);
+    const trackPos = new THREE.Vector3(tx - 0.8, 0.9 + Math.sin(track * Math.PI) * 0.6, 4.4 + Math.cos(track * Math.PI * 1.2) * 0.5);
+    const trackLook = new THREE.Vector3(tx + 1.6, 0, 0);
+
+    const pos = new THREE.Vector3(0, 0, zName).lerp(wide, pull);
+    const look = new THREE.Vector3(0, 0, 0);
+    // enter tracking
+    const inTrack = smooth(0.3, 0.36, p) * (1 - back);
+    pos.lerp(trackPos, inTrack);
+    look.lerp(trackLook, inTrack);
+    // pull back to a wide hero shot for the interactive finale
+    const finalPos = new THREE.Vector3(0, 1.1, wideZ * 0.98);
+    pos.lerp(finalPos, back);
+    look.lerp(new THREE.Vector3(0, 0, 0), back);
+    return { pos, look };
+  };
+
+  const resize = () => {
+    const w = mount.clientWidth || 1;
+    const h = mount.clientHeight || 1;
+    const aspect = w / h;
+    const isMobile = w < 700;
+    const pr = Math.min(window.devicePixelRatio, isMobile ? 1.25 : 1.75);
+    renderer.setPixelRatio(pr);
+    renderer.setSize(w, h, false);
+    composer.setPixelRatio(pr);
+    composer.setSize(w, h);
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+    const tanHalf = Math.tan((FOV * Math.PI) / 360);
+    fitZ = Math.max(9, (name.worldWidth * 0.62) / (tanHalf * aspect));
+    wideZ = Math.min(60, Math.max(15, 8.4 / (tanHalf * aspect)));
+    uniforms.uPixel.value = pr * (h / 800) * (isMobile ? 1.15 : 1);
+  };
+  const resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(mount);
+  resize();
+
+  // --- pointer ---
+  const ndc = new THREE.Vector2(9, 9);
+  const raycaster = new THREE.Raycaster();
+  const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+  const hitPoint = new THREE.Vector3();
+  const camParallax = new THREE.Vector2();
+  const pointerSmooth = { x: 0, y: 0, w: 0 };
+  const progSmooth = { v: 0 };
+  const onMove = (e: PointerEvent) => {
+    const r = mount.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1));
+  };
+  const onLeave = () => ndc.set(9, 9);
+  mount.addEventListener("pointermove", onMove);
+  mount.addEventListener("pointerleave", onLeave);
+
+  // --- loop ---
+  let frame = 0;
+  let running = true;
+  let onScreen = true;
+  const clock = new THREE.Clock();
+  const morphSmooth = { v: 0 };
+  const loadSmooth = { v: state.load };
+
+  const render = () => {
+    frame = 0;
+    if (!running || !onScreen) return;
+    const dt = Math.min(clock.getDelta(), 0.05);
+    uniforms.uTime.value += dt;
+    uniforms.uFlow.value += dt * (0.045 + 0.1 * loadSmooth.v);
+
+    progSmooth.v += (state.progress - progSmooth.v) * Math.min(1, dt * 9);
+    const targetMorph = morphAt(progSmooth.v);
+    morphSmooth.v += (targetMorph - morphSmooth.v) * Math.min(1, dt * 6);
+    loadSmooth.v += (state.load - loadSmooth.v) * Math.min(1, dt * 4);
+    uniforms.uMorph.value = morphSmooth.v;
+    uniforms.uLoad.value = loadSmooth.v;
+
+    // pointer interaction only while the name is visible
+    uniforms.uPointerWeight.value = (1 - morphSmooth.v) * pointerSmooth.w;
+    raycaster.setFromCamera(ndc, camera);
+    const inside = Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1;
+    if (inside && raycaster.ray.intersectPlane(plane, hitPoint)) {
+      pointerSmooth.x += (hitPoint.x - pointerSmooth.x) * Math.min(1, dt * 14);
+      pointerSmooth.y += (hitPoint.y - pointerSmooth.y) * Math.min(1, dt * 14);
+    }
+    pointerSmooth.w += ((inside ? 1 : 0) - pointerSmooth.w) * Math.min(1, dt * 6);
+    uniforms.uPointer.value.set(pointerSmooth.x, pointerSmooth.y, 0);
+
+    const { pos, look } = rig(progSmooth.v);
+    const k = Math.min(1, dt * 3);
+    camParallax.x += ((inside ? ndc.x * 0.5 : 0) - camParallax.x) * k;
+    camParallax.y += ((inside ? ndc.y * 0.3 : 0) - camParallax.y) * k;
+    const px = camParallax.x;
+    const py = camParallax.y;
+    camera.position.set(pos.x + px, pos.y + py, pos.z);
+    lookAt.copy(look);
+    camera.lookAt(lookAt);
+
+    structure.visible = morphSmooth.v > 0.02;
+    (railMat as THREE.LineBasicMaterial).opacity = 0.28 * morphSmooth.v;
+    grid.material.opacity = 0.55 * morphSmooth.v;
+    dust.rotation.y += dt * 0.01;
+    bloom.strength = 0.32 + morphSmooth.v * 0.6;
+    bloom.threshold = 0.38 - morphSmooth.v * 0.16;
+
+    composer.render();
+    frame = requestAnimationFrame(render);
+  };
+  const kick = () => { if (!frame && running && onScreen) { clock.getDelta(); frame = requestAnimationFrame(render); } };
+
+  const io = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; kick(); }, { threshold: 0 });
+  io.observe(mount);
+  const onVisibility = () => { running = !document.hidden; kick(); };
+  document.addEventListener("visibilitychange", onVisibility);
+  kick();
+
+  return () => {
+    running = false;
+    cancelAnimationFrame(frame);
+    io.disconnect();
+    resizeObserver.disconnect();
+    document.removeEventListener("visibilitychange", onVisibility);
+    mount.removeEventListener("pointermove", onMove);
+    mount.removeEventListener("pointerleave", onLeave);
+    disposables.forEach((d) => d.dispose());
+    composer.dispose();
+    renderer.dispose();
+    renderer.domElement.remove();
+  };
+}
