@@ -76,6 +76,7 @@ const vertexShader = /* glsl */ `
   uniform float uFlow;
   uniform float uMorph;
   uniform float uLoad;
+  uniform float uBoot;
   uniform float uPixel;
   uniform vec3 uPointer;
   uniform float uPointerWeight;
@@ -87,7 +88,8 @@ const vertexShader = /* glsl */ `
 
   void main() {
     // ---------- name state ----------
-    vec3 pn = position;
+    vec3 bootScatter = vec3(sin(aSeed.x * 31.0 + aSeed.w * 7.0), cos(aSeed.y * 27.0 + aSeed.z * 9.0), sin(aSeed.z * 41.0)) * vec3(1.6, 0.9, 0.55);
+    vec3 pn = mix(position + bootScatter, position, uBoot);
     pn += vec3(sin(uTime * 0.7 + aSeed.x * 40.0), cos(uTime * 0.6 + aSeed.y * 40.0), sin(uTime * 0.5 + aSeed.z * 40.0)) * 0.018;
     vec2 away = pn.xy - uPointer.xy;
     float pd = length(away);
@@ -160,7 +162,9 @@ const fragmentShader = /* glsl */ `
 
 export function createPipelineScene(mount: HTMLElement, state: SceneState, fontFamily: string) {
   const mobile = mount.clientWidth < 700;
-  const count = mobile ? 7000 : 15000;
+  const navigatorInfo = navigator as Navigator & { deviceMemory?: number };
+  const lowPower = mobile || (navigator.hardwareConcurrency ?? 8) <= 4 || (navigatorInfo.deviceMemory ?? 8) <= 4;
+  const count = mobile ? 5500 : lowPower ? 9000 : 12000;
 
   const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: "high-performance" });
   renderer.setClearColor(0x030407, 1);
@@ -183,6 +187,7 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
     uFlow: { value: 0 },
     uMorph: { value: 0 },
     uLoad: { value: state.load },
+    uBoot: { value: 0 },
     uPixel: { value: 1 },
     uPointer: { value: new THREE.Vector3(99, 99, 0) },
     uPointerWeight: { value: 1 },
@@ -202,6 +207,7 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
   scene.add(structure);
   const ringMat = (color: number, opacity: number) => new THREE.LineBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending });
   const disposables: { dispose(): void }[] = [geometry, material];
+  const ringMaterials: THREE.LineBasicMaterial[] = [];
 
   const ring = (x: number, radius: number, color: number) => {
     const pts: THREE.Vector3[] = [];
@@ -211,6 +217,7 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
     }
     const g = new THREE.BufferGeometry().setFromPoints(pts);
     const m = ringMat(color, 0.5);
+    ringMaterials.push(m);
     disposables.push(g, m);
     structure.add(new THREE.LineLoop(g, m));
   };
@@ -331,18 +338,21 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
   const clock = new THREE.Clock();
   const morphSmooth = { v: 0 };
   const loadSmooth = { v: state.load };
+  let introElapsed = 0;
 
   const render = () => {
     frame = 0;
     if (!running || !onScreen) return;
     const dt = Math.min(clock.getDelta(), 0.05);
+    introElapsed += dt;
     uniforms.uTime.value += dt;
     uniforms.uFlow.value += dt * (0.045 + 0.1 * loadSmooth.v);
 
-    progSmooth.v += (state.progress - progSmooth.v) * Math.min(1, dt * 9);
+    progSmooth.v += (state.progress - progSmooth.v) * Math.min(1, dt * 4.5);
     const targetMorph = morphAt(progSmooth.v);
-    morphSmooth.v += (targetMorph - morphSmooth.v) * Math.min(1, dt * 6);
+    morphSmooth.v += (targetMorph - morphSmooth.v) * Math.min(1, dt * 3.2);
     loadSmooth.v += (state.load - loadSmooth.v) * Math.min(1, dt * 4);
+    uniforms.uBoot.value = smooth(0.8, 3.8, introElapsed);
     uniforms.uMorph.value = morphSmooth.v;
     uniforms.uLoad.value = loadSmooth.v;
 
@@ -367,9 +377,14 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
     lookAt.copy(look);
     camera.lookAt(lookAt);
 
-    structure.visible = morphSmooth.v > 0.02;
-    (railMat as THREE.LineBasicMaterial).opacity = 0.28 * morphSmooth.v;
-    grid.material.opacity = 0.55 * morphSmooth.v;
+    const structureReveal = smooth(0.55, 0.92, morphSmooth.v);
+    structure.visible = structureReveal > 0.01;
+    ringMaterials.forEach((mat, index) => {
+      const staggered = smooth(0.52 + index * 0.025, 0.78 + index * 0.025, morphSmooth.v);
+      mat.opacity = 0.5 * staggered;
+    });
+    (railMat as THREE.LineBasicMaterial).opacity = 0.28 * smooth(0.42, 0.78, morphSmooth.v);
+    grid.material.opacity = 0.55 * smooth(0.35, 0.7, morphSmooth.v);
     dust.rotation.y += dt * 0.01;
     bloom.strength = 0.32 + morphSmooth.v * 0.6;
     bloom.threshold = 0.38 - morphSmooth.v * 0.16;

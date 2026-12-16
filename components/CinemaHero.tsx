@@ -47,6 +47,7 @@ export default function CinemaHero() {
     gsap.registerPlugin(ScrollTrigger);
     let disposeScene: (() => void) | undefined;
     let cancelled = false;
+    const railTicks = STAGES.map((_, i) => railRef.current?.querySelector<HTMLElement>(`[data-tick]:nth-child(${i + 1})`));
 
     const update = (p: number) => {
       stateRef.current.progress = p;
@@ -72,7 +73,8 @@ export default function CinemaHero() {
       }
       if (railRef.current) {
         railRef.current.style.opacity = String(clamp01((p - 0.28) / 0.05) * (1 - clamp01((p - 0.72) / 0.05)));
-        railRef.current.querySelectorAll<HTMLElement>("[data-tick]").forEach((tick, i) => {
+        railTicks.forEach((tick, i) => {
+          if (!tick) return;
           const s = STAGES[i];
           tick.dataset.active = p >= s.from && p < (STAGES[i + 1]?.from ?? s.to + 0.02) ? "true" : "false";
         });

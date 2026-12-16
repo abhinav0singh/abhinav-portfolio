@@ -1,7 +1,5 @@
 import CinemaHero from "@/components/CinemaHero";
-import CoderScene from "@/components/CoderScene";
 import CountUp from "@/components/CountUp";
-import Cursor from "@/components/Cursor";
 import LedgerDemo from "@/components/LedgerDemo";
 import ShippedShowcase from "@/components/ShippedShowcase";
 import SmoothScroll from "@/components/SmoothScroll";
@@ -9,12 +7,13 @@ import TiltCard from "@/components/TiltCard";
 import TitanTerminal from "@/components/TitanTerminal";
 import PortfolioClient from "@/components/PortfolioClient";
 import Reveal from "@/components/Reveal";
+import ProfileIntro from "@/components/ProfileIntro";
+import ProjectConstellation from "@/components/ProjectConstellation";
+import SkillsGrid from "@/components/SkillsGrid";
 import Image from "next/image";
 import {
   backendProject,
   featuredProjects,
-  learningProjects,
-  lowWeightProjects,
   type Project,
 } from "@/data/projects";
 
@@ -70,7 +69,6 @@ export default function Home() {
   return (
     <div className="site">
       <SmoothScroll />
-      <Cursor />
       <header className="site-header page-shell">
         <a className="wordmark" href="#top" aria-label="Abhinav Singh home"><span className="wordmark-mark">AS</span><span>abhinav<span className="wordmark-dim">/systems</span></span></a>
         <PortfolioClient />
@@ -79,12 +77,16 @@ export default function Home() {
       <main>
         <CinemaHero />
 
+        <ProfileIntro />
+
+        <ProjectConstellation />
+
         <section className="proof-strip" aria-label="Engineering proof points">
           <div className="page-shell proof-grid">
             <div><strong><CountUp to={13.8} decimals={1} suffix="×" /></strong><span>TitanServer throughput gain</span></div>
             <div><strong><CountUp to={79} /></strong><span>TaxSaathi automated checks</span></div>
             <div><strong>0×</strong><span>duplicate transfers by design</span></div>
-            <div><strong><CountUp to={8.52} decimals={2} /></strong><span>CGPA / 10</span></div>
+            <div><strong><CountUp to={8.64} decimals={2} /></strong><span>CGPA / 10</span></div>
           </div>
         </section>
 
@@ -99,16 +101,16 @@ export default function Home() {
         <section className="work-section page-shell" id="work">
           <Reveal className="section-heading"><div><span className="section-number">02 / Selected work</span><h2>Shipped products<br /><span>with real constraints.</span></h2></div><p>Three kinds of engineering evidence: a systems framework, deployed products, and a backend where correctness is the feature.</p></Reveal>
 
+          <div className="featured-grid featured-grid-first">
+            {featuredProjects.map((project, index) => <Reveal key={project.name} className={index === 1 ? "reveal-delay" : ""}><TiltCard><FeaturedCard project={project} index={`0${index + 2}`} /></TiltCard></Reveal>)}
+          </div>
+
           <Reveal className="titan-panel">
             <div className="titan-panel-grid">
               <div><span className="section-number">Flagship / C++ systems</span><h3>TitanServer</h3><p>A high-performance C++ server framework with a thread pool and LRU cache. The project started with a simple question: what actually happens inside a server when the load stops being friendly?</p><div className="titan-metrics"><div><strong>228k</strong><span>requests tested</span></div><div><strong>15ms</strong><span>p99 after tuning</span></div><div><strong>11.5×</strong><span>static-serving gain</span></div></div><div className="titan-links"><ArrowLink href="https://github.com/abhinav0singh/TitanServer" variant="solid">Read the build log</ArrowLink><span>Concurrency · networking · performance</span></div></div>
               <TitanTerminal />
             </div>
           </Reveal>
-
-          <div className="featured-grid">
-            {featuredProjects.map((project, index) => <Reveal key={project.name} className={index === 1 ? "reveal-delay" : ""}><TiltCard><FeaturedCard project={project} index={`0${index + 3}`} /></TiltCard></Reveal>)}
-          </div>
 
           <Reveal className="backend-deep-dive">
             <div className="backend-visual"><LedgerDemo /></div>
@@ -118,19 +120,8 @@ export default function Home() {
 
         <ShippedShowcase rail={{ live: featuredProjects[1].live ?? featuredProjects[1].href, repo: featuredProjects[1].href, image: featuredProjects[1].image ?? "" }} tax={{ live: featuredProjects[0].live ?? featuredProjects[0].href, repo: featuredProjects[0].href, image: featuredProjects[0].image ?? "" }} />
 
-        <section className="learning-section page-shell" id="approach">
-          <Reveal className="section-heading"><div><span className="section-number">05 / Learning builds</span><h2>Not every build<br /><span>needs to be a startup.</span></h2></div><p>These stay visible as part of the learning trail, with less visual weight than the products and systems work above.</p></Reveal>
-          <div className="mini-grid">{learningProjects.map((project) => <Reveal key={project.name}><MiniCard project={project} /></Reveal>)}</div>
-        </section>
 
-        <section className="experiments-section page-shell">
-          <Reveal className="experiments-row"><div><span className="section-number">06 / More on GitHub</span><h2>Other experiments<br /><span>worth browsing.</span></h2></div><div className="low-weight-list">{lowWeightProjects.map((project) => <a key={project.name} href={project.href} target="_blank" rel="noreferrer"><span>{project.name}</span><small>{project.eyebrow}</small><b>↗</b></a>)}</div></Reveal>
-        </section>
-
-        <section className="about-section page-shell" id="about">
-          <Reveal><span className="section-number">07 / Working style</span><CoderScene /></Reveal>
-          <Reveal className="about-content"><h2>Correctness is<br /><em>a design choice.</em></h2><p>I’m a pre-final year Information Technology student at Manipal Institute of Technology, Bengaluru. I gravitate toward backend work because the best parts are often invisible: the retry that does not double-charge, the timeout that fails honestly, the bottleneck you can explain with a profile.</p><div className="about-facts"><div><span>Focus</span><strong>Backend + systems</strong></div><div><span>Base</span><strong>Bengaluru, India</strong></div><div><span>Outside code</span><strong>DSA · quant · learning</strong></div></div></Reveal>
-        </section>
+        <SkillsGrid />
 
         <section className="contact-section page-shell" id="contact">
           <Reveal className="contact-card"><div className="contact-name" aria-hidden="true">Abhinav Singh</div><span className="section-number">08 / Start a conversation</span><h2>Have a hard problem<br /><em>worth untangling?</em></h2><p>Tell me what you’re building and where the interesting constraints are.</p><ArrowLink href="mailto:abhinavsingh0176@gmail.com" variant="solid">Email Abhinav</ArrowLink></Reveal>
