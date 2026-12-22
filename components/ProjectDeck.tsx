@@ -9,12 +9,17 @@ const mod = (v: number) => ((v % N) + N) % N;
 /** Shortest way round the ring, in cards. */
 const around = (v: number) => { const m = mod(v); return m > N / 2 ? m - N : m; };
 
+const Arrow = ({ back = false }: { back?: boolean }) => (
+  <i aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={back ? "M20 12H4m6-6-6 6 6 6" : "M4 12h16m-6-6 6 6-6 6"} /></svg></i>
+);
+
 /**
  * An endless ring of cards. `position` is a plain number that keeps growing or shrinking;
  * wrapping happens only when cards are placed, so there is no first or last card.
  */
 export default function ProjectDeck() {
   const track = useRef<HTMLUListElement>(null);
+  const dial = useRef<HTMLDivElement>(null);
   const motion = useRef({ position: 0, target: 0, frame: 0, last: 0 });
   const drag = useRef<{ x: number; y: number; from: number; at: number; speed: number; lastX: number; moved: boolean } | null>(null);
   const [active, setActive] = useState(0);
@@ -27,7 +32,10 @@ export default function ProjectDeck() {
       card.style.setProperty("--d", d.toFixed(4));
       card.style.setProperty("--far", Math.abs(d).toFixed(4));
       card.style.zIndex = String(100 - Math.round(Math.abs(d) * 10));
-      card.style.pointerEvents = Math.abs(d) > 2.4 ? "none" : "";
+      card.style.pointerEvents = Math.abs(d) > 1.6 ? "none" : "";
+      const mark = dial.current?.children[i] as HTMLElement | undefined;
+      mark?.style.setProperty("--d", d.toFixed(4));
+      mark?.style.setProperty("--far", Math.abs(d).toFixed(4));
     });
     setActive(mod(Math.round(position)));
   }, []);
@@ -58,7 +66,7 @@ export default function ProjectDeck() {
     const el = track.current;
     if (!el) return;
     const m = motion.current;
-    const spacing = () => (el.firstElementChild as HTMLElement).offsetWidth * 0.85;
+    const spacing = () => (el.firstElementChild as HTMLElement).offsetWidth;
 
     const onMove = (e: PointerEvent) => {
       const d = drag.current;
@@ -174,11 +182,17 @@ export default function ProjectDeck() {
       </div>
 
       <div className="page-shell pdeck-controls">
-        <button type="button" onClick={() => goBy(-1)} aria-label="Previous project">←</button>
-        <div className="pdeck-dots">
-          {projects.map((p, i) => <button key={p.slug} type="button" aria-label={`Show ${p.name}`} aria-current={i === active} onClick={() => goTo(i)} />)}
+        <button type="button" className="pdeck-step" onClick={() => goBy(-1)} aria-label={`Previous project: ${projects[mod(active - 1)].name}`}>
+          <Arrow back /><span>{projects[mod(active - 1)].name}</span>
+        </button>
+        <div className="pdeck-dial" ref={dial}>
+          {projects.map((p, i) => (
+            <button key={p.slug} type="button" tabIndex={-1} aria-label={`Show ${p.name}`} aria-current={i === active} onClick={() => goTo(i)} style={{ "--d": around(i), "--far": Math.abs(around(i)) } as React.CSSProperties} />
+          ))}
         </div>
-        <button type="button" onClick={() => goBy(1)} aria-label="Next project">→</button>
+        <button type="button" className="pdeck-step pdeck-step-next" onClick={() => goBy(1)} aria-label={`Next project: ${projects[mod(active + 1)].name}`}>
+          <span>{projects[mod(active + 1)].name}</span><Arrow />
+        </button>
       </div>
       <p className="sr-only" aria-live="polite">{projects[active].name}, project {active + 1} of {N}</p>
     </section>

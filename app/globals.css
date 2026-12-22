@@ -282,7 +282,8 @@ section[id] { scroll-margin-top: 0; }
 .cinema-hero:not(.cinema-static) { height: 400vh; }
 /* The real heading shows at once, on the same block grid as the WebGL name, and hands over once those blocks have landed. */
 .cinema-hero .cinema-h1 { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; width: auto; max-width: none; height: auto; clip-path: none; white-space: normal; pointer-events: none; transition: opacity .3s ease; }
-.cinema-hero[data-ready="true"] .cinema-h1 { opacity: 0; }
+/* The blocks are the name: nothing stands in for them while they fall. The heading stays for screen readers. */
+.cinema-hero:not(.cinema-static) .cinema-h1 { opacity: 0; }
 .cinema-hero { --cell: calc(80.65vw / 150); }
 .cinema-hero .cinema-h1-name { font: 800 7.75vw/1.02 var(--font-display), sans-serif; letter-spacing: 0; text-align: center; text-transform: uppercase; color: transparent; background: linear-gradient(90deg, #f0f7ff 76%, transparent 0) 0 0 / var(--cell) var(--cell); -webkit-background-clip: text; background-clip: text; -webkit-mask: linear-gradient(#000 76%, transparent 0) 0 0 / var(--cell) var(--cell); mask: linear-gradient(#000 76%, transparent 0) 0 0 / var(--cell) var(--cell); white-space: nowrap; animation: nameIn .45s cubic-bezier(.2,.8,.2,1) both; }
 @keyframes nameIn { from { opacity: 0; transform: scale(.985); } }
@@ -315,9 +316,9 @@ section[id] { scroll-margin-top: 0; }
 .projects-section { padding: 180px 0 90px; }
 /* Cards sit around a cylinder. ProjectDeck.tsx only sets --d (how many places from the front) and --far. */
 .pdeck-stage { overflow-x: clip; }
-.pdeck { --card: min(560px, 80vw); --turn: 33deg; --radius: calc(var(--card) * 1.62); display: grid; justify-content: center; margin: 0; padding: 56px 0 40px; list-style: none; perspective: 1700px; cursor: grab; touch-action: pan-y; user-select: none; }
+.pdeck { --card: min(560px, 80vw); --turn: 36deg; --radius: calc(var(--card) * 1.76); display: grid; justify-content: center; margin: 0; padding: 56px 0 40px; list-style: none; perspective: 1700px; cursor: grab; touch-action: pan-y; user-select: none; }
 .pdeck[data-dragging="true"] { cursor: grabbing; }
-.pcard { --angle: calc(var(--d) * var(--turn)); position: relative; grid-area: 1 / 1; display: flex; flex-direction: column; width: var(--card); border: 1px solid var(--line-strong); background: var(--panel); opacity: clamp(0, 1.28 - var(--far) * .5, 1); transform: translate3d(calc(sin(var(--angle)) * var(--radius)), 0, calc((cos(var(--angle)) - 1) * var(--radius))) rotateY(var(--angle)); will-change: transform, opacity; transition: border-color .25s ease; }
+.pcard { --angle: calc(var(--d) * var(--turn)); position: relative; grid-area: 1 / 1; display: flex; flex-direction: column; width: var(--card); border: 1px solid var(--line-strong); background: var(--panel); opacity: clamp(0, 1.6 - var(--far) * .8, 1); transform: translate3d(calc(sin(var(--angle)) * var(--radius)), 0, calc((cos(var(--angle)) - 1) * var(--radius))) rotateY(var(--angle)); will-change: transform, opacity; transition: border-color .25s ease; }
 .pcard[data-active="true"]:hover, .pcard:focus-within { border-color: var(--accent); }
 .pcard[data-active="false"] .pcard-links { pointer-events: none; }
 .pcard .deck-visual { position: relative; inset: auto; height: 270px; border-bottom: 1px solid var(--line); opacity: 1; }
@@ -336,12 +337,19 @@ section[id] { scroll-margin-top: 0; }
 .pcard-cta { color: var(--accent); }.pcard-cta b { display: inline-block; font-weight: 400; transition: transform .2s ease; }.pcard:hover .pcard-cta b { transform: translateX(5px); }
 .pcard-links { position: relative; z-index: 2; display: flex; margin-right: -10px; }
 .pcard-links a { padding: 13px 10px; color: var(--muted); }.pcard-links a:hover { color: var(--text); }
-.pdeck-controls { display: flex; align-items: center; justify-content: center; gap: 22px; color: var(--muted); font: 14px var(--mono); }
-.pdeck-controls > button { width: 52px; height: 52px; border: 1px solid var(--line-strong); background: transparent; color: var(--text); font-size: 18px; cursor: pointer; }
-.pdeck-controls > button:hover { border-color: var(--lime); color: var(--lime); }
-.pdeck-dots { display: flex; }.pdeck-dots button { width: 26px; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; }
-.pdeck-dots button::before { display: block; width: 14px; height: 3px; margin: auto; background: var(--line-strong); content: ""; transition: background .25s ease, height .25s ease; }
-.pdeck-dots button:hover::before { background: var(--muted); }.pdeck-dots button[aria-current="true"]::before { height: 9px; background: var(--lime); }
+/* The dial is the rim of the ring: its marks turn with the cards. */
+.pdeck-controls { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 28px; }
+.pdeck-step { display: inline-flex; align-items: center; justify-self: end; gap: 16px; padding: 0; border: 0; background: none; color: var(--muted); font: 500 16px var(--sans); cursor: pointer; transition: color .25s ease; }
+.pdeck-step-next { justify-self: start; }
+.pdeck-step i { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: 50%; background: rgba(235,240,242,.07); color: var(--text); transition: background .25s ease, color .25s ease, transform .35s cubic-bezier(.2,.8,.2,1); }
+.pdeck-step:hover { color: var(--text); }.pdeck-step:hover i { background: var(--lime); color: #0a0d10; transform: translateX(-4px); }.pdeck-step-next:hover i { transform: translateX(4px); }
+.pdeck-step:active i { transform: scale(.94); }
+.pdeck-step:focus-visible { outline: 0; }.pdeck-step:focus-visible i { outline: 2px solid var(--lime); outline-offset: 4px; }
+.pdeck-dial { --step: 58px; --rim: 460px; position: relative; width: 440px; height: 92px; overflow: hidden; -webkit-mask: linear-gradient(90deg, transparent, #000 30% 70%, transparent); mask: linear-gradient(90deg, transparent, #000 30% 70%, transparent); }
+.pdeck-dial button { position: absolute; left: calc(50% - var(--step) / 2); bottom: 6px; width: var(--step); height: 46px; padding: 0; border: 0; background: repeating-linear-gradient(90deg, rgba(235,240,242,.26) 0 1px, transparent 1px calc(var(--step) / 6)) 50% 100% / 100% 9px no-repeat; opacity: clamp(0, 4.6 - var(--far), 1); transform: rotate(calc(var(--d) * var(--step) / var(--rim) * -1rad)); transform-origin: 50% calc(46px - var(--rim)); cursor: pointer; }
+.pdeck-dial button::before { position: absolute; bottom: 0; left: calc(50% - 1.5px); width: 3px; height: 30px; border-radius: 2px; background: color-mix(in srgb, var(--lime) calc((1 - min(var(--far), 1)) * 100%), #69747c); transform: scaleY(calc(.6 + .4 * (1 - min(var(--far), 1)))); transform-origin: bottom; content: ""; }
+.pdeck-dial button:hover::before { background: var(--text); }.pdeck-dial button[aria-current="true"]:hover::before { background: var(--lime); }
+.pdeck-dial button:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
 
 /* ================= DEMOS ================= */
 .demos-section { padding: 170px 0 120px; }
@@ -426,7 +434,7 @@ section[id] { scroll-margin-top: 0; }
   .profile-actions { align-items: flex-start; flex-direction: column; gap: 16px; }
   .proof-grid div, .proof-grid div:first-child { min-height: 140px; padding: 20px 18px; }.proof-grid div:nth-child(odd) { padding-left: 0; }
   .projects-section { padding: 120px 0 50px; }
-  .pdeck { --turn: 27deg; --radius: calc(var(--card) * 2.05); padding: 36px 0 28px; }.pdeck-controls { gap: 8px; }.pdeck-dots button { width: 19px; }.pdeck-dots button::before { width: 10px; }.pcard .deck-visual { height: 200px; }.pcard-body { padding: 22px 20px 16px; }
+  .pdeck { --card: min(560px, 77vw); --turn: 27deg; --radius: calc(var(--card) * 2.24); padding: 36px 0 28px; }.pdeck-controls { grid-template-columns: 1fr 1fr; gap: 14px; }.pdeck-dial { grid-row: 1; grid-column: 1 / -1; justify-self: center; width: min(340px, 100%); }.pdeck-step { justify-self: start; gap: 12px; font-size: 15px; text-align: left; }.pdeck-step-next { justify-self: end; text-align: right; }.pcard .deck-visual { height: 200px; }.pcard-body { padding: 22px 20px 16px; }
   .demos-section { padding: 110px 0 40px; }
   .demo-row { grid-template-columns: minmax(0, 1fr); gap: 34px; padding: 72px 0; }
   .demo-view > *, .case-demo > * { padding: 22px 18px; }

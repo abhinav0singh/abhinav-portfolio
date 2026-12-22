@@ -93,10 +93,19 @@ export default function CinemaHero() {
 
     const fontFamily = getComputedStyle(document.body).getPropertyValue("--font-display") || "Arial Black, sans-serif";
     const boot = async () => {
-      try { await document.fonts.load(`800 120px ${fontFamily.trim()}`, "ABHINAVSINGH"); await document.fonts.ready; } catch { /* ignore */ }
-      const { createPipelineScene } = await import("@/lib/pipelineScene");
-      if (cancelled) return;
-      disposeScene = createPipelineScene(mount, stateRef.current, `${fontFamily.trim()}, "Arial Black", sans-serif`, () => setReady(true));
+      try {
+        const [{ createPipelineScene }] = await Promise.all([
+          import("@/lib/pipelineScene"),
+          document.fonts.load(`800 120px ${fontFamily.trim()}`, "ABHINAVSINGH").catch(() => undefined),
+        ]);
+        if (cancelled) return;
+        disposeScene = createPipelineScene(mount, stateRef.current, `${fontFamily.trim()}, "Arial Black", sans-serif`, () => setReady(true));
+      } catch {
+        // no scene means no blocks, so show the written name instead
+        if (cancelled) return;
+        trigger.kill();
+        setMode("static");
+      }
     };
     boot();
 
@@ -119,6 +128,7 @@ export default function CinemaHero() {
         <div className="cinema-vignette" aria-hidden="true" />
         <div className="cinema-bars" aria-hidden="true" />
 
+        <noscript><style>{".cinema-hero .cinema-h1{opacity:1!important}"}</style></noscript>
         <h1 className="cinema-h1">
           <span className="cinema-h1-name">Abhinav <span>Singh</span></span>
           <span className="cinema-h1-role">Backend &amp; systems engineer</span>

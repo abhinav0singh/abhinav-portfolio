@@ -68,14 +68,25 @@ function sampleName(count: number, stacked: boolean, fontFamily: string) {
   const scale = worldWidth / (maxX - minX + step);
   const positions = new Float32Array(count * 3);
   const cover = new Float32Array(count);
+  const start = new Float32Array(count);
+  // When each block sets off (0..1): left to right, and within a line the bottom row first,
+  // so every block lands on one that is already there.
+  const lineHeight = (maxY - minY + step) / lines.length;
+  const setsOff = (x: number, y: number) => {
+    const line = Math.min(lines.length - 1, Math.floor((y - minY) / lineHeight));
+    const up = 1 - ((y - minY) / lineHeight - line);
+    const across = (x - minX) / (maxX - minX);
+    return ((line + across) / lines.length) * 0.56 + up * 0.36 + Math.random() * 0.08;
+  };
   for (let i = 0; i < count; i += 1) {
     const block = i < cells.length;
     const cell = cells[block ? i : Math.floor(Math.random() * cells.length)];
     positions[i * 3] = (cell.x - (minX + maxX) / 2) * scale;
     positions[i * 3 + 1] = -(cell.y - (minY + maxY) / 2) * scale;
     cover[i] = block ? cell.cover : 0;
+    start[i] = setsOff(cell.x, cell.y);
   }
-  return { positions, cover, worldWidth, cell: step * scale };
+  return { positions, cover, start, worldWidth, cell: step * scale };
 }
 
 const vertexShader = /* glsl */ `
@@ -90,6 +101,7 @@ const vertexShader = /* glsl */ `
   uniform float uPointerWeight;
   attribute vec4 aSeed;
   attribute float aCover;
+  attribute float aStart;
   varying vec3 vColor;
   varying float vAlpha;
   varying float vSquare;
@@ -98,9 +110,12 @@ const vertexShader = /* glsl */ `
 
   void main() {
     // ---------- name state ----------
-    // blocks rain in from above, each with its own delay
-    float landed = ease(uBoot * 1.7 - aSeed.w * 0.7);
-    vec3 pn = position + vec3((aSeed.x - 0.5) * 1.2, 2.5 + aSeed.y * 4.0, 0.0) * (1.0 - landed);
+    // blocks drop under gravity and stack into letters; before its turn a block is unseen
+    float age = uBoot - aStart * 0.68;
+    float fall = clamp(age / 0.32, 0.0, 1.0);
+    vec3 pn = position + vec3((aSeed.x - 0.5) * 0.5, 1.7 + aSeed.y * 1.1, 0.0) * (1.0 - fall * fall);
+    float born = smoothstep(0.0, 0.45, fall);
+    float struck = step(1.0, fall) * exp(-(age - 0.32) * 16.0) * (1.0 - step(1.0, uBoot));
     vec2 away = pn.xy - uPointer.xy;
     float pd = length(away);
     pn.xy += normalize(away + 1e-4) * smoothstep(1.1, 0.0, pd) * 0.55 * uPointerWeight;
@@ -146,7 +161,7 @@ const vertexShader = /* glsl */ `
     // colour
     // white blocks with a slow highlight crossing them, as on the portrait
     float sweep = exp(-pow((position.x * 0.9 - position.y) - (mod(uTime, 7.0) * 5.0 - 12.0), 2.0) * 0.5);
-    float tone = 0.72 + 0.2 * aSeed.x + 0.35 * sweep;
+    float tone = 0.72 + 0.2 * aSeed.x + 0.35 * sweep + 0.5 * struck;
     vec3 nameCol = vec3(0.94, 0.97, 1.0) * tone;
     vec3 hitCol = vec3(0.85, 1.0, 0.4);
     vec3 missCol = vec3(1.0, 0.55, 0.38);
@@ -155,7 +170,7 @@ const vertexShader = /* glsl */ `
     if (t >= 0.78) pipeCol = hitCol;
     vColor = mix(nameCol, pipeCol, m);
     float block = step(0.01, aCover);
-    vAlpha = mix(block, 0.75 * vis, m);
+    vAlpha = mix(block * born, 0.75 * vis, m);
     vSquare = 1.0 - smoothstep(0.05, 0.4, m);
 
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
@@ -194,6 +209,7 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
   const name = sampleName(count, mobile, fontFamily);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(name.positions, 3));
+  geometry.setAttribute("aStart", new THREE.BufferAttribute(name.start, 1));
   geometry.setAttribute("aCover", new THREE.BufferAttribute(name.cover, 1));
   const seeds = new Float32Array(count * 4);
   for (let i = 0; i < seeds.length; i += 1) seeds[i] = Math.random();
@@ -372,7 +388,7 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
     const targetMorph = morphAt(progSmooth.v);
     morphSmooth.v += (targetMorph - morphSmooth.v) * Math.min(1, dt * 3.2);
     loadSmooth.v += (state.load - loadSmooth.v) * Math.min(1, dt * 4);
-    uniforms.uBoot.value = Math.min(1, introElapsed / 1.2);
+    uniforms.uBoot.value = Math.min(1, introElapsed / 2);
     uniforms.uMorph.value = morphSmooth.v;
     uniforms.uLoad.value = loadSmooth.v;
 
@@ -410,7 +426,7 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
     bloom.threshold = 0.38 - morphSmooth.v * 0.16;
 
     composer.render();
-    if (onNameReady && introElapsed > 1.1) { onNameReady(); onNameReady = undefined; }
+    if (onNameReady && introElapsed > 2) { onNameReady(); onNameReady = undefined; }
     frame = requestAnimationFrame(render);
   };
   const kick = () => { if (!frame && running && onScreen) { clock.getDelta(); frame = requestAnimationFrame(render); } };
