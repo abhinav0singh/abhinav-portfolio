@@ -99,7 +99,7 @@ export default function CinemaHero() {
           document.fonts.load(`800 120px ${fontFamily.trim()}`, "ABHINAVSINGH").catch(() => undefined),
         ]);
         if (cancelled) return;
-        disposeScene = createPipelineScene(mount, stateRef.current, `${fontFamily.trim()}, "Arial Black", sans-serif`, () => setReady(true));
+        disposeScene = createPipelineScene(mount, stateRef.current, `${fontFamily.trim()}, "Arial Black", sans-serif`, introRef.current, () => setReady(true));
       } catch {
         // no scene means no blocks, so show the written name instead
         if (cancelled) return;

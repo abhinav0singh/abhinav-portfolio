@@ -12,6 +12,8 @@ export type SceneState = {
 };
 
 const FOV = 38;
+/** Height of the fixed site header, in px. */
+const HEADER = 72;
 /** Blocks across the name. globals.css draws the same grid on the HTML heading. */
 const NAME_COLUMNS = { stacked: 72, single: 150 };
 const smooth = (a: number, b: number, x: number) => {
@@ -86,7 +88,7 @@ function sampleName(count: number, stacked: boolean, fontFamily: string) {
     cover[i] = block ? cell.cover : 0;
     start[i] = setsOff(cell.x, cell.y);
   }
-  return { positions, cover, start, worldWidth, cell: step * scale };
+  return { positions, cover, start, worldHeight: (maxY - minY + step) * scale, worldWidth, cell: step * scale };
 }
 
 const vertexShader = /* glsl */ `
@@ -97,6 +99,7 @@ const vertexShader = /* glsl */ `
   uniform float uBoot;
   uniform float uPixel;
   uniform float uCell;
+  uniform float uLift;
   uniform vec3 uPointer;
   uniform float uPointerWeight;
   attribute vec4 aSeed;
@@ -116,6 +119,7 @@ const vertexShader = /* glsl */ `
     vec3 pn = position + vec3((aSeed.x - 0.5) * 0.5, 1.7 + aSeed.y * 1.1, 0.0) * (1.0 - fall * fall);
     float born = smoothstep(0.0, 0.45, fall);
     float struck = step(1.0, fall) * exp(-(age - 0.32) * 16.0) * (1.0 - step(1.0, uBoot));
+    pn.y += uLift;
     vec2 away = pn.xy - uPointer.xy;
     float pd = length(away);
     pn.xy += normalize(away + 1e-4) * smoothstep(1.1, 0.0, pd) * 0.55 * uPointerWeight;
@@ -192,7 +196,7 @@ const fragmentShader = /* glsl */ `
   }
 `;
 
-export function createPipelineScene(mount: HTMLElement, state: SceneState, fontFamily: string, onNameReady?: () => void) {
+export function createPipelineScene(mount: HTMLElement, state: SceneState, fontFamily: string, copy: HTMLElement | null, onNameReady?: () => void) {
   const mobile = mount.clientWidth < 700;
   const navigatorInfo = navigator as Navigator & { deviceMemory?: number };
   const lowPower = mobile || (navigator.hardwareConcurrency ?? 8) <= 4 || (navigatorInfo.deviceMemory ?? 8) <= 4;
@@ -206,7 +210,7 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
   scene.fog = new THREE.FogExp2(0x05070a, 0.022);
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 120);
 
-  const name = sampleName(count, mobile, fontFamily);
+  const name = sampleName(count, mobile && mount.clientHeight > mount.clientWidth, fontFamily);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(name.positions, 3));
   geometry.setAttribute("aStart", new THREE.BufferAttribute(name.start, 1));
@@ -224,6 +228,7 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
     uBoot: { value: 0 },
     uPixel: { value: 1 },
     uCell: { value: 1 },
+    uLift: { value: 0 },
     uPointer: { value: new THREE.Vector3(99, 99, 0) },
     uPointerWeight: { value: 1 },
   };
@@ -345,10 +350,18 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
     fitZ = Math.max(9, (name.worldWidth * 0.62) / (tanHalf * aspect));
     wideZ = Math.min(60, Math.max(15, 8.4 / (tanHalf * aspect)));
     uniforms.uCell.value = (name.cell * h * pr) / (2 * tanHalf);
+    // Keep the name clear of the copy below it. Where the screen is too short for a centred
+    // name, it moves up into the middle of the space between the header and the copy.
+    const unitsPerPx = (2 * tanHalf * (fitZ - 0.7)) / h;
+    const half = name.worldHeight / 2 / unitsPerPx;
+    const copyTop = copy?.offsetTop || h;
+    const overlaps = h / 2 + half + 28 > copyTop;
+    uniforms.uLift.value = overlaps ? (h / 2 - (HEADER + copyTop) / 2) * unitsPerPx : 0;
     uniforms.uPixel.value = pr * (h / 800) * (isMobile ? 1.15 : 1);
   };
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(mount);
+  if (copy) resizeObserver.observe(copy);
   resize();
 
   // --- pointer ---
