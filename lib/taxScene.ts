@@ -126,6 +126,7 @@ export function createTaxScene(mount: HTMLElement, state: TaxState) {
     return l.sprite;
   };
   label("TAXABLE INCOME →", "#9fb2c4", cx(0.5), -0.95, 0.8, 0.42);
+  label("INCOME AXIS NOT TO SCALE", "#c3ced8", cx(0.5), -1.95, 0.8, 0.36);
   label("FY 2026–27 · new regime", "#8494a2", cx(0.5), -1.45, 0.8, 0.32);
   label("TAX ON YOUR NEXT ₹100", "#9fb2c4", CH.x0 + 1.5, CH.h + 1.3, 0, 0.42);
   label("₹100", "#ff7a5c", CH.x0 - 0.6, cy(1), 0, 0.36);

@@ -6,7 +6,7 @@ import type { TaxState } from "@/lib/taxScene";
 import { useFlythrough, type Step } from "./useFlythrough";
 
 const STEPS: Step[] = [
-  { from: 0.04, to: 0.28, tag: "01 · the walls", title: "There are four walls.", body: "At ₹12 lakh the rebate ends. At ₹50 lakh, ₹1 crore and ₹2 crore the surcharge goes up. Just past each one, almost every extra rupee you earn goes to tax. TaxSaathi shows which wall is yours." },
+  { from: 0.04, to: 0.28, tag: "01 · the walls", title: "There are four walls.", body: "At ₹12 lakh the rebate ends. At ₹50 lakh, ₹1 crore and ₹2 crore the surcharge goes up. Just past each one, an extra ₹100 of income costs about ₹104 in tax. TaxSaathi shows which wall is yours." },
   { from: 0.3, to: 0.54, tag: "02 · deterministic core", title: "The maths never touches AI.", body: "The calculate Lambda is pure JavaScript: no AI, no database, no network calls. 120 automated checks cover the maths, the fallbacks and the page itself." },
   { from: 0.56, to: 0.78, tag: "03 · AI at the edges", title: "AI explains. It never decides.", body: "Bedrock turns “I earn 12 lakhs freelancing” into form fields, and phrases answers from a reference table. If it is slow or down, you get the reference text itself." },
 ];
