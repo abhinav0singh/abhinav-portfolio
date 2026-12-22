@@ -3,13 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 
 const LINES: { text: string; cls?: string; delay: number }[] = [
-  { text: "$ ./titan_bench --keep-alive", delay: 0 },
-  { text: "warmup .............. done", cls: "terminal-dim", delay: 650 },
-  { text: "connections ........ 1000", cls: "terminal-dim", delay: 1000 },
-  { text: "static serving ..... 11.5x faster", cls: "terminal-dim", delay: 1350 },
-  { text: "throughput ......... 42,558 req/s", cls: "terminal-accent", delay: 1800 },
-  { text: "p99 latency ........ 15 ms", cls: "terminal-accent", delay: 2150 },
-  { text: "status ............. stable", cls: "terminal-dim", delay: 2500 },
+  { text: "$ autocannon -c 8 -d 15 /health", delay: 0 },
+  { text: "before keep-alive", cls: "terminal-dim", delay: 500 },
+  { text: "  throughput ..... 3,084 req/s", cls: "terminal-dim", delay: 700 },
+  { text: "  p99 latency .... 6,691 ms", cls: "terminal-dim", delay: 900 },
+  { text: "after keep-alive", delay: 1500 },
+  { text: "  throughput ..... 42,558 req/s", cls: "terminal-accent", delay: 1700 },
+  { text: "  p99 latency .... 15 ms", cls: "terminal-accent", delay: 1900 },
 ];
 
 export default function TitanTerminal() {

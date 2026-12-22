@@ -68,7 +68,12 @@ function sampleName(count: number, stacked: boolean, fontFamily: string) {
     out[i * 3 + 1] = -(pts[k + 1] - cy) * scale + (Math.random() - 0.5) * 0.02;
     out[i * 3 + 2] = (Math.random() - 0.5) * 0.06;
   }
-  return { positions: out, worldWidth, worldHeight: (maxY - minY) * scale };
+  return {
+    positions: out,
+    worldWidth,
+    // the same raster, placed so its letters sit exactly under the particles
+    plate: { canvas, width: width * scale, height: height * scale, x: (width / 2 - cx) * scale, y: -(height / 2 - cy) * scale },
+  };
 }
 
 const vertexShader = /* glsl */ `
@@ -134,7 +139,7 @@ const vertexShader = /* glsl */ `
     float vis = mix(1.0, show, m);
 
     // colour
-    vec3 nameCol = mix(vec3(0.92, 0.96, 1.0), vec3(0.85, 1.0, 0.4), step(0.86, aSeed.x));
+    vec3 nameCol = mix(vec3(1.0, 1.0, 1.0), vec3(0.85, 1.0, 0.4), step(0.86, aSeed.x));
     vec3 hitCol = vec3(0.85, 1.0, 0.4);
     vec3 missCol = vec3(1.0, 0.55, 0.38);
     vec3 workCol = vec3(0.56, 0.72, 1.0);
@@ -145,7 +150,7 @@ const vertexShader = /* glsl */ `
 
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mv;
-    float size = mix(1.6, 3.1, m) * (0.6 + aSeed.y * 0.8) * vis;
+    float size = mix(2.0, 3.1, m) * (0.6 + aSeed.y * 0.8) * vis;
     gl_PointSize = uPixel * size * (9.0 / -mv.z);
   }
 `;
@@ -160,7 +165,7 @@ const fragmentShader = /* glsl */ `
   }
 `;
 
-export function createPipelineScene(mount: HTMLElement, state: SceneState, fontFamily: string) {
+export function createPipelineScene(mount: HTMLElement, state: SceneState, fontFamily: string, onFirstFrame?: () => void) {
   const mobile = mount.clientWidth < 700;
   const navigatorInfo = navigator as Navigator & { deviceMemory?: number };
   const lowPower = mobile || (navigator.hardwareConcurrency ?? 8) <= 4 || (navigatorInfo.deviceMemory ?? 8) <= 4;
@@ -202,11 +207,22 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
   });
   scene.add(new THREE.Points(geometry, material));
 
+  // Solid letters behind the particles: the name is readable from the first frame.
+  const plateTexture = new THREE.CanvasTexture(name.plate.canvas);
+  plateTexture.colorSpace = THREE.SRGBColorSpace;
+  plateTexture.anisotropy = 4;
+  const plateGeometry = new THREE.PlaneGeometry(name.plate.width, name.plate.height);
+  const plateMaterial = new THREE.MeshBasicMaterial({ map: plateTexture, transparent: true, depthWrite: false, fog: false });
+  const plate = new THREE.Mesh(plateGeometry, plateMaterial);
+  plate.position.set(name.plate.x, name.plate.y, -0.02);
+  plate.renderOrder = -1;
+  scene.add(plate);
+
   // --- stage hardware: gate rings, worker rails, floor grid, ambient dust ---
   const structure = new THREE.Group();
   scene.add(structure);
   const ringMat = (color: number, opacity: number) => new THREE.LineBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending });
-  const disposables: { dispose(): void }[] = [geometry, material];
+  const disposables: { dispose(): void }[] = [geometry, material, plateTexture, plateGeometry, plateMaterial];
   const ringMaterials: THREE.LineBasicMaterial[] = [];
 
   const ring = (x: number, radius: number, color: number) => {
@@ -352,7 +368,9 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
     const targetMorph = morphAt(progSmooth.v);
     morphSmooth.v += (targetMorph - morphSmooth.v) * Math.min(1, dt * 3.2);
     loadSmooth.v += (state.load - loadSmooth.v) * Math.min(1, dt * 4);
-    uniforms.uBoot.value = smooth(0.8, 3.8, introElapsed);
+    uniforms.uBoot.value = smooth(0, 1.1, introElapsed);
+    plateMaterial.opacity = 1 - smooth(0.02, 0.4, morphSmooth.v);
+    plate.visible = plateMaterial.opacity > 0.01;
     uniforms.uMorph.value = morphSmooth.v;
     uniforms.uLoad.value = loadSmooth.v;
 
@@ -386,10 +404,11 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
     (railMat as THREE.LineBasicMaterial).opacity = 0.28 * smooth(0.42, 0.78, morphSmooth.v);
     grid.material.opacity = 0.55 * smooth(0.35, 0.7, morphSmooth.v);
     dust.rotation.y += dt * 0.01;
-    bloom.strength = 0.32 + morphSmooth.v * 0.6;
+    bloom.strength = 0.16 + morphSmooth.v * 0.76;
     bloom.threshold = 0.38 - morphSmooth.v * 0.16;
 
     composer.render();
+    if (onFirstFrame) { onFirstFrame(); onFirstFrame = undefined; }
     frame = requestAnimationFrame(render);
   };
   const kick = () => { if (!frame && running && onScreen) { clock.getDelta(); frame = requestAnimationFrame(render); } };

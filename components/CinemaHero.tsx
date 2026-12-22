@@ -7,9 +7,9 @@ import type { SceneState } from "@/lib/pipelineScene";
 
 const STAGES = [
   { from: 0.33, to: 0.43, tag: "01 · accept", title: "Connections arrive.", body: "Thousands of sockets hit the listener at once. Most servers are friendly right up to this moment." },
-  { from: 0.43, to: 0.52, tag: "02 · workers", title: "A thread pool takes the weight.", body: "Eight workers, bounded queues, no thread-per-request meltdown. Work is spread, not piled." },
-  { from: 0.52, to: 0.61, tag: "03 · cache", title: "The LRU cache absorbs 70%.", body: "Hot responses skip the workers entirely. Misses pay the full cost. That is the difference you can measure." },
-  { from: 0.61, to: 0.73, tag: "04 · reply", title: "Everything converges. Stable.", body: "42,558 req/s at a 15 ms p99. 13.8× the naive baseline. This is TitanServer." },
+  { from: 0.43, to: 0.52, tag: "02 · workers", title: "A thread pool takes the weight.", body: "Eight workers share one queue, so a burst of connections waits its turn instead of spawning a thread each." },
+  { from: 0.52, to: 0.61, tag: "03 · cache", title: "Hot files skip the disk.", body: "An O(1) LRU cache answers the popular files from memory. Only a miss pays for a disk read." },
+  { from: 0.61, to: 0.73, tag: "04 · reply", title: "Everything converges. Stable.", body: "42,558 req/s at a 15 ms p99. 13.8× where it started. This is TitanServer." },
 ];
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
@@ -24,6 +24,7 @@ export default function CinemaHero() {
   const stageRefs = useRef<(HTMLDivElement | null)[]>([]);
   const stateRef = useRef<SceneState>({ progress: 0, load: 0.55 });
   const [load, setLoad] = useState(0.55);
+  const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<"pending" | "webgl" | "static">("pending");
 
   useEffect(() => {
@@ -95,7 +96,7 @@ export default function CinemaHero() {
       try { await document.fonts.load(`800 120px ${fontFamily.trim()}`, "ABHINAVSINGH"); await document.fonts.ready; } catch { /* ignore */ }
       const { createPipelineScene } = await import("@/lib/pipelineScene");
       if (cancelled) return;
-      disposeScene = createPipelineScene(mount, stateRef.current, `${fontFamily.trim()}, "Arial Black", sans-serif`);
+      disposeScene = createPipelineScene(mount, stateRef.current, `${fontFamily.trim()}, "Arial Black", sans-serif`, () => setReady(true));
     };
     boot();
 
@@ -112,22 +113,23 @@ export default function CinemaHero() {
   const conns = Math.round(100 + 900 * load);
 
   return (
-    <section ref={sectionRef} className={`cinema cinema-${mode}`} id="top" aria-label="Abhinav Singh — introduction">
+    <section ref={sectionRef} className={`cinema cinema-hero cinema-${mode}`} data-ready={ready} id="top" aria-label="Abhinav Singh — introduction">
       <div className="cinema-sticky">
         <div ref={mountRef} className="cinema-canvas" aria-hidden="true" />
         <div className="cinema-vignette" aria-hidden="true" />
         <div className="cinema-bars" aria-hidden="true" />
 
         <h1 className="cinema-h1">
-          <span className="cinema-h1-name">Abhinav<br />Singh</span>
+          <span className="cinema-h1-name">Abhinav <span>Singh</span></span>
           <span className="cinema-h1-role">Backend &amp; systems engineer</span>
         </h1>
 
         <div ref={introRef} className="cinema-intro">
           <div className="availability">Open to backend / SDE roles</div>
-          <p className="cinema-role">Backend &amp; Systems Engineer</p>
+          <p className="cinema-role" aria-hidden="true">Backend &amp; Systems Engineer</p>
           <p className="cinema-sub">I build systems <em>you can trust.</em></p>
-          <div className="cinema-cue"><span /> Scroll</div>
+          <a className="button button-solid cinema-cta" href="#archive">See my projects <span>↓</span></a>
+          <div className="cinema-cue" aria-hidden="true"><span /> or scroll</div>
         </div>
 
         {STAGES.map((s, i) => (

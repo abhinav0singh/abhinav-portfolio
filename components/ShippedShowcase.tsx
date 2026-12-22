@@ -8,7 +8,7 @@ type Product = { live: string; repo: string; image: string };
 type Key = "rail" | "tax";
 
 export default function ShippedShowcase({ rail, tax }: { rail: Product; tax: Product }) {
-  const [active, setActive] = useState<Key>("rail");
+  const [active, setActive] = useState<Key>("tax");
   const topRef = useRef<number | null>(null);
 
   // after swapping scenes, restart from the top of the section instead of mid-scroll
@@ -28,7 +28,7 @@ export default function ShippedShowcase({ rail, tax }: { rail: Product; tax: Pro
   const tabs = (
     <div className="product-tabs" role="tablist" aria-label="Shipped products">
       <span className="product-tabs-label">Shipped products</span>
-      {([["rail", "RailCache"], ["tax", "TaxSaathi"]] as [Key, string][]).map(([key, name], i) => (
+      {([["tax", "TaxSaathi"], ["rail", "RailCache"]] as [Key, string][]).map(([key, name], i) => (
         <button key={key} role="tab" aria-selected={active === key} className={active === key ? "is-active" : ""} onClick={() => choose(key)}>
           <b>0{i + 1}</b>{name}
         </button>

@@ -3,6 +3,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { MAX_LAKH, WALL_END_LAKH, WALL_LAKH, taxLakh, taxZone } from "./tax";
 
 export type TaxState = {
   /** 0..1 scroll progress */
@@ -13,17 +14,6 @@ export type TaxState = {
   ai: boolean;
 };
 
-/** Income axis spans 0 – MAX_LAKH lakh. Illustrative slabs, not tax advice. */
-export const MAX_LAKH = 24;
-export const WALL_LAKH = 12;
-const SLABS: [number, number, number][] = [
-  [0, 4, 0], [4, 8, 0.05], [8, 12, 0.1], [12, 16, 0.15], [16, 20, 0.2], [20, 24, 0.25],
-];
-/** Tax in lakh, illustrative: slab tax with a full rebate up to the wall, so tax cliffs just above it. */
-export function taxLakh(incomeLakh: number) {
-  const gross = SLABS.reduce((sum, [a, b, r]) => sum + Math.max(0, Math.min(incomeLakh, b) - a) * r, 0);
-  return incomeLakh <= WALL_LAKH ? 0 : gross;
-}
 const MAX_TAX = taxLakh(MAX_LAKH);
 
 const smooth = (a: number, b: number, x: number) => {
@@ -90,15 +80,11 @@ export function createTaxScene(mount: HTMLElement, state: TaxState) {
   }
   add(bars);
 
-  // the curve itself (a polyline, with a vertical jump at the wall)
+  // the curve itself: flat to ₹12L, near-vertical through marginal relief, then the ordinary slabs
   const path = new THREE.CurvePath<THREE.Vector3>();
-  const pts: THREE.Vector3[] = [];
-  for (let l = 0; l <= MAX_LAKH + 1e-6; l += 0.25) {
-    if (Math.abs(l - WALL_LAKH) < 1e-6) {
-      pts.push(new THREE.Vector3(cx(l), cy(0), 0), new THREE.Vector3(cx(l), cy(taxLakh(l + 0.0001)), 0));
-    }
-    pts.push(new THREE.Vector3(cx(l), cy(taxLakh(l)), 0));
-  }
+  const stops = [WALL_LAKH, WALL_END_LAKH];
+  for (let l = 0; l <= MAX_LAKH + 1e-6; l += 0.5) stops.push(l);
+  const pts = [...new Set(stops)].sort((p, q) => p - q).map((l) => new THREE.Vector3(cx(l), cy(taxLakh(l)), 0));
   for (let i = 0; i < pts.length - 1; i += 1) path.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
   add(new THREE.Mesh(track(new THREE.TubeGeometry(path, 500, 0.045, 6)), additive(LIME, 0.9)));
   add(new THREE.Mesh(track(new THREE.TubeGeometry(path, 200, 0.14, 6)), additive(LIME, 0.07)));
@@ -107,15 +93,14 @@ export function createTaxScene(mount: HTMLElement, state: TaxState) {
   const axisPts = [new THREE.Vector3(CH.x0, 0, 0), new THREE.Vector3(CH.x0 + CH.w + 0.4, 0, 0), new THREE.Vector3(CH.x0, 0, 0), new THREE.Vector3(CH.x0, CH.h + 0.6, 0)];
   add(new THREE.LineSegments(track(new THREE.BufferGeometry().setFromPoints(axisPts)), lineMat(0x7d93b5, 0.7)));
 
-  // the rebate wall
-  const wallX = cx(WALL_LAKH);
+  // the rebate wall: a zone with a width, not a single line
+  const wallX = (cx(WALL_LAKH) + cx(WALL_END_LAKH)) / 2;
   const wallMat = additive(RED, 0.16);
-  const wall = new THREE.Mesh(track(new THREE.PlaneGeometry(2.6, CH.h + 0.8)), wallMat);
-  wall.rotation.y = Math.PI / 2;
-  wall.position.set(wallX, (CH.h + 0.8) / 2, 0);
+  const wallGeo = track(new THREE.BoxGeometry(cx(WALL_END_LAKH) - cx(WALL_LAKH), CH.h + 0.4, 2.2));
+  const wall = new THREE.Mesh(wallGeo, wallMat);
+  wall.position.set(wallX, (CH.h + 0.4) / 2, 0);
   add(wall);
-  const wallEdge = new THREE.LineSegments(track(new THREE.EdgesGeometry(new THREE.PlaneGeometry(2.6, CH.h + 0.8))), lineMat(RED, 0.9));
-  wallEdge.rotation.y = Math.PI / 2;
+  const wallEdge = new THREE.LineSegments(track(new THREE.EdgesGeometry(wallGeo)), lineMat(RED, 0.7));
   wallEdge.position.copy(wall.position);
   add(wallEdge);
 
@@ -131,18 +116,20 @@ export function createTaxScene(mount: HTMLElement, state: TaxState) {
 
   // labels
   const labels: { dispose(): void }[] = [];
+  const sprites: { sprite: THREE.Sprite; height: number }[] = [];
   const label = (text: string, color: string, x: number, y: number, z: number, h = 0.5) => {
     const l = makeLabel(text, color, h);
     l.sprite.position.set(x, y, z);
     add(l.sprite);
     labels.push(l);
+    sprites.push({ sprite: l.sprite, height: h });
     return l.sprite;
   };
-  label("INCOME →", "#9fb2c4", cx(MAX_LAKH * 0.5), -0.75, 0.8, 0.45);
+  label("TAXABLE INCOME →", "#9fb2c4", cx(MAX_LAKH * 0.5), -0.75, 0.8, 0.45);
   label("TAX ↑", "#9fb2c4", CH.x0 - 0.2, CH.h + 1.1, 0, 0.45);
   [0, 4, 8, 12, 16, 20, 24].forEach((l) => label(l === 0 ? "₹0" : `${l}L`, l === WALL_LAKH ? "#ff7a5c" : "#6f8398", cx(l), -0.35, 0.7, 0.36));
   label("THE REBATE WALL", "#ff7a5c", wallX, CH.h + 1.35, 0, 0.5);
-  label("illustrative slabs", "#53636f", cx(MAX_LAKH * 0.5), -1.25, 0.8, 0.32);
+  label("FY 2026–27 · new regime", "#8494a2", cx(MAX_LAKH * 0.5), -1.25, 0.8, 0.32);
 
   // ================= ARCHITECTURE =================
   const AX = 4;
@@ -160,26 +147,34 @@ export function createTaxScene(mount: HTMLElement, state: TaxState) {
     const lab = label(text, "#" + color.toString(16).padStart(6, "0"), pos.x, pos.y + 1.25 * size, pos.z, 0.42);
     return { pos, color, text, core, edges, lab };
   };
-  const ui = node(new THREE.Vector3(AX, 1, 0), WHITE, "AMPLIFY · UI");
-  const calc = node(new THREE.Vector3(AX + 5.5, 1, 0), LIME, "LAMBDA · pure calc", 1.15);
-  const db = node(new THREE.Vector3(AX + 11, 1, 0), BLUE, "DYNAMODB · rules");
-  const aiPos = new THREE.Vector3(AX + 5.5, 4.4, -1.5);
-  const ai = node(aiPos, ORANGE, "BEDROCK · parse + explain");
+  // The deployed shape: one API, three Lambdas. Only parseIncome and explain can reach Bedrock.
+  const ui = node(new THREE.Vector3(AX, 2.6, 0), WHITE, "AMPLIFY · UI");
+  const api = node(new THREE.Vector3(AX + 3.7, 2.6, 0), WHITE, "API GATEWAY", 0.85);
+  const calc = node(new THREE.Vector3(AX + 7.6, 0.2, 0), LIME, "calculate · no AI", 1.05);
+  const explain = node(new THREE.Vector3(AX + 7.6, 2.8, 0), BLUE, "explain", 0.85);
+  const parse = node(new THREE.Vector3(AX + 7.6, 5.2, 0), BLUE, "parseIncome", 0.85);
+  const db = node(new THREE.Vector3(AX + 11.8, 1.8, 0), BLUE, "DYNAMODB · reference", 0.85);
+  const aiPos = new THREE.Vector3(AX + 11.8, 4.8, 0);
+  const ai = node(aiPos, ORANGE, "BEDROCK · Nova Lite");
   const aiOffLabel = label("BEDROCK · offline", "#ff5a3c", aiPos.x, aiPos.y + 1.25, aiPos.z, 0.42);
   aiOffLabel.visible = false;
 
   type Link = { curve: THREE.Curve<THREE.Vector3>; color: number; packets: number; speed: number; kind: "core" | "ai" | "fallback" };
+  const wire = (from: NodeDef, to: NodeDef) => new THREE.LineCurve3(from.pos.clone().add(new THREE.Vector3(1, 0, 0)), to.pos.clone().add(new THREE.Vector3(-1, 0, 0)));
   const links: Link[] = [
-    { curve: new THREE.LineCurve3(ui.pos.clone().add(new THREE.Vector3(1.1, 0, 0)), calc.pos.clone().add(new THREE.Vector3(-1.2, 0, 0))), color: WHITE, packets: 4, speed: 0.22, kind: "core" },
-    { curve: new THREE.LineCurve3(calc.pos.clone().add(new THREE.Vector3(1.2, 0, 0)), db.pos.clone().add(new THREE.Vector3(-1.1, 0, 0))), color: BLUE, packets: 4, speed: 0.22, kind: "core" },
-    { curve: new THREE.QuadraticBezierCurve3(calc.pos.clone().add(new THREE.Vector3(0, 0.7, 0)), new THREE.Vector3(aiPos.x - 1.6, 3, -0.8), aiPos.clone().add(new THREE.Vector3(0, -0.7, 0))), color: ORANGE, packets: 6, speed: 0.3, kind: "ai" },
-    { curve: new THREE.QuadraticBezierCurve3(calc.pos.clone().add(new THREE.Vector3(-0.4, -0.7, 0.2)), new THREE.Vector3(AX + 2.8, -1.5, 1), ui.pos.clone().add(new THREE.Vector3(0.4, -0.7, 0.2))), color: LIME, packets: 5, speed: 0.26, kind: "fallback" },
+    { curve: wire(ui, api), color: WHITE, packets: 4, speed: 0.3, kind: "core" },
+    { curve: wire(api, calc), color: LIME, packets: 4, speed: 0.3, kind: "core" },
+    { curve: wire(api, explain), color: BLUE, packets: 3, speed: 0.26, kind: "core" },
+    { curve: wire(api, parse), color: BLUE, packets: 3, speed: 0.26, kind: "core" },
+    { curve: wire(explain, db), color: BLUE, packets: 3, speed: 0.26, kind: "core" },
+    { curve: wire(explain, ai), color: ORANGE, packets: 4, speed: 0.3, kind: "ai" },
+    { curve: wire(parse, ai), color: ORANGE, packets: 4, speed: 0.3, kind: "ai" },
+    { curve: new THREE.QuadraticBezierCurve3(calc.pos.clone().add(new THREE.Vector3(-0.6, -0.6, 0.2)), new THREE.Vector3(AX + 1.6, -0.2, 0.6), ui.pos.clone().add(new THREE.Vector3(0, -0.7, 0.2))), color: LIME, packets: 5, speed: 0.26, kind: "fallback" },
   ];
   links.forEach((l) => {
     const g = track(new THREE.BufferGeometry().setFromPoints(l.curve.getPoints(40)));
     add(new THREE.Line(g, lineMat(l.color, l.kind === "ai" ? 0.35 : 0.3)));
   });
-  label("deterministic path — always on", "#7f9a2b", AX + 2.8, -2.2, 1, 0.32);
 
   const totalPackets = links.reduce((n, l) => n + l.packets, 0);
   const pPos = new Float32Array(totalPackets * 3);
@@ -203,15 +198,16 @@ export function createTaxScene(mount: HTMLElement, state: TaxState) {
 
   // ================= camera rig =================
   let aspect = 1.6;
-  type KF = { p: number; pos: [number, number, number]; look: [number, number, number] };
+  /** `tall` moves the aim (x, y) on portrait screens, where the caption sits below the scene instead of beside it. */
+  type KF = { p: number; pos: [number, number, number]; look: [number, number, number]; tall: [number, number] };
   const KF: KF[] = [
-    { p: 0, pos: [-12.6, 3.4, 17], look: [-12.6, 2.2, 0] },
-    { p: 0.28, pos: [-12.8, 3.4, 15], look: [-12, 2.3, 0] },
-    { p: 0.42, pos: [AX + 4.3, 4.6, 12.5], look: [AX + 4.3, 2.7, 0] },
-    { p: 0.56, pos: [AX + 4.3, 4.6, 12], look: [AX + 4.3, 2.7, 0] },
-    { p: 0.68, pos: [AX + 4.6, 5.4, 9.5], look: [AX + 4.6, 3.1, -1.2] },
-    { p: 0.8, pos: [AX + 4.6, 5.4, 9.5], look: [AX + 4.6, 3.1, -1.2] },
-    { p: 0.92, pos: [-1.5, 5.2, 21], look: [-1.5, 2, 0] },
+    { p: 0, pos: [-12.6, 3.4, 17], look: [-12.6, 2.2, 0], tall: [-9, 1] },
+    { p: 0.28, pos: [-12.8, 3.4, 15], look: [-12, 2.3, 0], tall: [-9, 1] },
+    { p: 0.42, pos: [AX + 4, 3.4, 17], look: [AX + 4, 0.9, 0], tall: [AX + 5.9, -0.5] },
+    { p: 0.56, pos: [AX + 4, 3.4, 16.5], look: [AX + 4, 0.9, 0], tall: [AX + 5.9, -0.5] },
+    { p: 0.68, pos: [AX + 6, 4.6, 14.5], look: [AX + 6, 1.4, 0], tall: [AX + 7.6, 0] },
+    { p: 0.8, pos: [AX + 6, 4.6, 14.5], look: [AX + 6, 1.4, 0], tall: [AX + 7.6, 0] },
+    { p: 0.92, pos: [1.5, 5.2, 26], look: [1.5, 0.6, 0], tall: [AX + 5.9, -4.8] },
   ];
   const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
   const rig = (p: number) => {
@@ -219,9 +215,15 @@ export function createTaxScene(mount: HTMLElement, state: TaxState) {
     while (i < KF.length - 2 && p > KF[i + 1].p) i += 1;
     const k0 = KF[i], k1 = KF[Math.min(i + 1, KF.length - 1)];
     const t = smooth(k0.p, k1.p, p);
-    const zs = Math.min(2.6, Math.max(1, 1.45 / aspect));
+    const zs = Math.min(2.7, Math.max(1, 1.45 / aspect));
     camPos.set(...k0.pos).lerp(a.set(...k1.pos), t);
     camLook.set(...k0.look).lerp(b.set(...k1.look), t);
+    if (aspect < 1) {
+      const x = k0.tall[0] + (k1.tall[0] - k0.tall[0]) * t;
+      const y = k0.tall[1] + (k1.tall[1] - k0.tall[1]) * t;
+      camPos.set(x, y + 1.6, Math.min(camPos.z, 15));
+      camLook.set(x, y, 0);
+    }
     camPos.z = camLook.z + (camPos.z - camLook.z) * zs;
   };
 
@@ -239,6 +241,7 @@ export function createTaxScene(mount: HTMLElement, state: TaxState) {
     composer.setPixelRatio(pr); composer.setSize(w, h);
     aspect = w / h;
     camera.aspect = aspect; camera.updateProjectionMatrix();
+    sprites.forEach(({ sprite, height }) => { const k = aspect < 1 ? 1.7 : 1; sprite.scale.set(height * 6 * k, height * k, 1); });
   };
   const ro = new ResizeObserver(resize); ro.observe(mount); resize();
 
@@ -265,9 +268,9 @@ export function createTaxScene(mount: HTMLElement, state: TaxState) {
     marker.position.set(mx, my, 0);
     const pos = dropGeo.attributes.position as THREE.BufferAttribute;
     pos.setXYZ(0, mx, 0, 0); pos.setXYZ(1, mx, my, 0); pos.needsUpdate = true;
-    const past = lakh > WALL_LAKH;
-    markerMat.color.setHex(past ? ORANGE : LIME);
-    dropMat.color.setHex(past ? ORANGE : LIME);
+    const colour = { free: LIME, wall: RED, past: ORANGE }[taxZone(lakh)];
+    markerMat.color.setHex(colour);
+    dropMat.color.setHex(colour);
     marker.scale.setScalar(1 + Math.sin(elapsed * 6) * 0.12);
     wallMat.opacity = 0.12 + Math.sin(elapsed * 2.2) * 0.04 + (Math.abs(lakh - WALL_LAKH) < 1.2 ? 0.14 : 0);
 

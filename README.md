@@ -6,7 +6,7 @@ Next.js portfolio for a backend and systems engineering profile.
 
 - Next.js App Router + TypeScript
 - Tailwind-ready CSS token system using project-local CSS
-- Direct Three.js for one lazy-loaded TitanServer network topology
+- Three.js scenes, loaded only when they are about to appear
 - Uploaded landing-page screenshots in `public/projects/`
 - Vercel deployment target
 
@@ -27,17 +27,11 @@ npm run build
 npm run start
 ```
 
-## Three.js behavior
+## Structure
 
-The topology is isolated in `components/TitanTopology.tsx` and loaded client-side through `components/HeroScene.tsx`. It responds subtly to pointer movement, pauses when the hero is offscreen, reduces pixel ratio on narrow viewports, and stops animation when `prefers-reduced-motion` is enabled. The surrounding CSS topology remains available as a visual fallback.
+- `data/projects.ts` holds every project. Add an entry and it gets a card on the home page and its own page at `/projects/<slug>`.
+- `lib/tax.ts` is the tax maths behind both TaxSaathi visuals. It mirrors `calculator.js` in the taxsaathi repository, so update both together.
+- `lib/pipelineScene.ts`, `lib/taxScene.ts` and `lib/railScene.ts` are the WebGL scenes. With `prefers-reduced-motion`, or without WebGL, the page shows a static version instead.
+- `next.config.ts` sets the security headers. A new third-party script, font or image host has to be added to the Content-Security-Policy there.
 
-## Content
-
-Project copy lives in `data/projects.ts` so the lineup can be updated without rewriting the page layout. The featured order is intentionally:
-
-1. TitanServer — hero
-2. TaxSaathi — shipped serverless product
-3. RailCache — shipped predictive-navigation product
-4. BankingTransactionSystem — backend deep dive
-5. DBMS Prac and Java Visual Memory Trainer — learning builds
-6. Monte Carlo VaR/CVaR and Bangalore house-price prediction — low-weight pinned work
+`/#archive` is linked from the READMEs of the other repositories, so keep that id. The TaxSaathi and RailCache READMEs also load `taxsaathi.png` and `railcache.png` from `public/projects/`, so keep those file names.

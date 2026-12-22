@@ -5,8 +5,8 @@ import type { RailState, RailStats } from "@/lib/railScene";
 import { useFlythrough, type Step } from "./useFlythrough";
 
 const STEPS: Step[] = [
-  { from: 0.04, to: 0.28, tag: "01 · map-first", title: "Every crossing is a live node.", body: "RailCache opens on the map, not a dashboard. Real Mumbai crossing data, rendered as a network you can read at a glance." },
-  { from: 0.3, to: 0.54, tag: "02 · alerts", title: "Know before the gate drops.", body: "Watch the beacons flip from lime to red as trains approach. Closures are predicted along your route, not discovered at the barrier." },
+  { from: 0.04, to: 0.28, tag: "01 · map-first", title: "Every crossing is a live node.", body: "RailCache opens on the map, not a dashboard. Real Mumbai crossing positions, rendered as a network you can read at a glance." },
+  { from: 0.3, to: 0.54, tag: "02 · alerts", title: "Know before the gate drops.", body: "Beacons flip from lime to red as trains approach, so you see a closure on your route before you reach the barrier." },
   { from: 0.56, to: 0.78, tag: "03 · routing", title: "Route around the wait.", body: "Route optimisation prices in crossing closures, so the fastest path is the one that never stops at a gate." },
 ];
 
@@ -57,8 +57,8 @@ export default function RailFlythrough({ live, repo, image, tabs }: { live: stri
             <span className="stage-tag">Time machine</span>
             <h2>See the network<br />before it happens.</h2>
             <div className="rail-links">
+              <a className="button button-quiet" href="/projects/railcache" target="_blank" rel="noopener">How it works <span>→</span></a>
               <a className="button button-solid" href={live} target="_blank" rel="noreferrer">Open live demo <span>↗</span></a>
-              <a className="button button-quiet" href={repo} target="_blank" rel="noreferrer">Source <span>↗</span></a>
             </div>
           </div>
           <div className="finale-console">
