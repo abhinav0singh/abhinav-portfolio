@@ -1,36 +1,39 @@
 "use client";
 
 import { useState } from "react";
+import TrainScene, { NEEDED, PLANNED } from "./TrainScene";
 
-const PLANNED = 90;
-const NEEDED = 30;
 const R = 84;
 const LENGTH = 2 * Math.PI * R;
 
 /** Plain arithmetic, on purpose: this explains the question Fog Mode asks. It does not imitate the model. */
 export default function FogConnection() {
   const [delay, setDelay] = useState(45);
-  const left = PLANNED - delay;
+  const left = Math.max(0, PLANNED - delay);
   const state = left >= NEEDED + 20 ? "safe" : left >= NEEDED ? "tight" : "lost";
-  const text = { safe: "Room to change", tight: "Cutting it close", lost: left > 0 ? "Not enough time" : "Second train has left" }[state];
+  const verdict = { safe: "Room to change", tight: "Cutting it close", lost: left > 0 ? "Not enough time" : "The second train has left" }[state];
+  const detail = state === "lost"
+    ? `The change needs ${NEEDED} minutes. You would have ${left}.`
+    : `You have ${left} minutes for a change that needs ${NEEDED}.`;
 
   return (
     <div className="fog-demo" data-state={state}>
-      <svg viewBox="0 0 200 200" className="fog-dial" role="img" aria-label={`${Math.max(0, left)} minutes left to change. ${text}.`}>
-        <circle cx="100" cy="100" r={R} className="fog-dial-track" />
-        <circle cx="100" cy="100" r={R} className="fog-dial-need" strokeDasharray={`${(NEEDED / PLANNED) * LENGTH} ${LENGTH}`} />
-        <circle cx="100" cy="100" r={R} className="fog-dial-left" strokeDasharray={`${(Math.max(0, left) / PLANNED) * LENGTH} ${LENGTH}`} />
-        <text x="100" y="106" className="fog-dial-number">{Math.max(0, left)}</text>
-        <text x="100" y="128" className="fog-dial-label">min to change</text>
-      </svg>
-      <div className="fog-line" aria-hidden="true">
-        <i style={{ left: `${50 - (delay / 120) * 43}%` }} />
-        <span>New Delhi</span><span>Kanpur</span><span>Varanasi</span>
+      <TrainScene delay={delay} />
+      <div className="fog-summary">
+        <svg viewBox="0 0 200 200" className="fog-dial" aria-hidden="true">
+          <circle cx="100" cy="100" r={R} className="fog-dial-track" />
+          <circle cx="100" cy="100" r={R} className="fog-dial-need" strokeDasharray={`${(NEEDED / PLANNED) * LENGTH} ${LENGTH}`} />
+          <circle cx="100" cy="100" r={R} className="fog-dial-left" strokeDasharray={`${(left / PLANNED) * LENGTH} ${LENGTH}`} />
+          <text x="100" y="112" className="fog-dial-number">{left}</text>
+          <text x="100" y="136" className="fog-dial-label">minutes</text>
+        </svg>
+        <div aria-live="polite"><p className="fog-verdict">{verdict}</p><p>{detail}</p></div>
       </div>
-      <p className="fog-verdict" aria-live="polite">{text}</p>
-      <label className="range-label" htmlFor="fog-delay"><span>First train runs late by</span><b>{delay} min</b></label>
-      <input className="range" id="fog-delay" type="range" min="0" max="120" step="5" value={delay} onChange={(e) => setDelay(Number(e.target.value))} />
-      <small>Example journey: 90 minutes planned, 30 needed. Not a live prediction.</small>
+      <div>
+        <label className="range-label" htmlFor="fog-delay"><span>First train runs late by</span><b>{delay} min</b></label>
+        <input className="range" id="fog-delay" type="range" min="0" max="120" step="5" value={delay} onChange={(e) => setDelay(Number(e.target.value))} />
+      </div>
+      <small>Example journey: the second train leaves at 00:30. Not a live prediction.</small>
     </div>
   );
 }

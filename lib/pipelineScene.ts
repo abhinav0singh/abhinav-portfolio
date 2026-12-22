@@ -12,6 +12,8 @@ export type SceneState = {
 };
 
 const FOV = 38;
+/** Blocks across the name. globals.css draws the same grid on the HTML heading. */
+const NAME_COLUMNS = { stacked: 72, single: 150 };
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -21,10 +23,13 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 /** Morph amount (name → pipeline) for a scroll progress value. */
 export const morphAt = (p: number) => smooth(0.12, 0.32, p);
 
-/** Rasterise the name into a point cloud so particles can assemble into it. */
+/**
+ * Turn the name into a grid of square blocks, like the portrait. Each block keeps how much
+ * of its cell the letter covers, which becomes its size. The other particles sit behind
+ * the letters, invisible, until the name breaks up into the pipeline.
+ */
 function sampleName(count: number, stacked: boolean, fontFamily: string) {
   const lines = stacked ? ["ABHINAV", "SINGH"] : ["ABHINAV SINGH"];
-  let size = stacked ? 300 : 230;
   const canvas = document.createElement("canvas");
   canvas.width = stacked ? 1500 : 2600;
   canvas.height = stacked ? 760 : 360;
@@ -32,48 +37,45 @@ function sampleName(count: number, stacked: boolean, fontFamily: string) {
   ctx.fillStyle = "#fff";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
+  let size = stacked ? 300 : 230;
   ctx.font = `800 ${size}px ${fontFamily}`;
   const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
-  if (widest > canvas.width * 0.9) {
-    size = Math.floor(size * ((canvas.width * 0.9) / widest));
-    ctx.font = `800 ${size}px ${fontFamily}`;
-  }
-  lines.forEach((line, i) => {
-    const y = canvas.height / 2 + (i - (lines.length - 1) / 2) * size * 1.02;
-    ctx.fillText(line, canvas.width / 2, y);
-  });
+  size = Math.floor(size * ((canvas.width * 0.9) / widest));
+  ctx.font = `800 ${size}px ${fontFamily}`;
+  lines.forEach((line, i) => ctx.fillText(line, canvas.width / 2, canvas.height / 2 + (i - (lines.length - 1) / 2) * size * 1.02));
+
   const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const pts: number[] = [];
+  const step = (width * 0.9) / (stacked ? NAME_COLUMNS.stacked : NAME_COLUMNS.single);
+  const cells: { x: number; y: number; cover: number }[] = [];
   let minX = width, maxX = 0, minY = height, maxY = 0;
-  for (let y = 0; y < height; y += 3) {
-    for (let x = 0; x < width; x += 3) {
-      if (data[(y * width + x) * 4 + 3] > 128) {
-        pts.push(x, y);
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
+  for (let top = 0; top + step <= height; top += step) {
+    for (let left = width * 0.05; left + step <= width; left += step) {
+      let ink = 0;
+      let seen = 0;
+      for (let y = Math.floor(top); y < top + step; y += 2) {
+        for (let x = Math.floor(left); x < left + step; x += 2) { ink += data[(y * width + x) * 4 + 3]; seen += 255; }
       }
+      const cover = ink / seen;
+      if (cover < 0.2) continue;
+      const x = left + step / 2;
+      const y = top + step / 2;
+      cells.push({ x, y, cover });
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
     }
   }
+
   const worldWidth = stacked ? 6.4 : 11.5;
-  const scale = worldWidth / (maxX - minX || 1);
-  const cx = (minX + maxX) / 2;
-  const cy = (minY + maxY) / 2;
-  const out = new Float32Array(count * 3);
-  const n = pts.length / 2;
+  const scale = worldWidth / (maxX - minX + step);
+  const positions = new Float32Array(count * 3);
+  const cover = new Float32Array(count);
   for (let i = 0; i < count; i += 1) {
-    const k = Math.floor(Math.random() * n) * 2;
-    out[i * 3] = (pts[k] - cx) * scale + (Math.random() - 0.5) * 0.02;
-    out[i * 3 + 1] = -(pts[k + 1] - cy) * scale + (Math.random() - 0.5) * 0.02;
-    out[i * 3 + 2] = (Math.random() - 0.5) * 0.06;
+    const block = i < cells.length;
+    const cell = cells[block ? i : Math.floor(Math.random() * cells.length)];
+    positions[i * 3] = (cell.x - (minX + maxX) / 2) * scale;
+    positions[i * 3 + 1] = -(cell.y - (minY + maxY) / 2) * scale;
+    cover[i] = block ? cell.cover : 0;
   }
-  return {
-    positions: out,
-    worldWidth,
-    // the same raster, placed so its letters sit exactly under the particles
-    plate: { canvas, width: width * scale, height: height * scale, x: (width / 2 - cx) * scale, y: -(height / 2 - cy) * scale },
-  };
+  return { positions, cover, worldWidth, cell: step * scale };
 }
 
 const vertexShader = /* glsl */ `
@@ -83,19 +85,22 @@ const vertexShader = /* glsl */ `
   uniform float uLoad;
   uniform float uBoot;
   uniform float uPixel;
+  uniform float uCell;
   uniform vec3 uPointer;
   uniform float uPointerWeight;
   attribute vec4 aSeed;
+  attribute float aCover;
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vSquare;
 
   float ease(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 
   void main() {
     // ---------- name state ----------
-    vec3 bootScatter = vec3(sin(aSeed.x * 31.0 + aSeed.w * 7.0), cos(aSeed.y * 27.0 + aSeed.z * 9.0), sin(aSeed.z * 41.0)) * vec3(1.6, 0.9, 0.55);
-    vec3 pn = mix(position + bootScatter, position, uBoot);
-    pn += vec3(sin(uTime * 0.7 + aSeed.x * 40.0), cos(uTime * 0.6 + aSeed.y * 40.0), sin(uTime * 0.5 + aSeed.z * 40.0)) * 0.018;
+    // blocks rain in from above, each with its own delay
+    float landed = ease(uBoot * 1.7 - aSeed.w * 0.7);
+    vec3 pn = position + vec3((aSeed.x - 0.5) * 1.2, 2.5 + aSeed.y * 4.0, 0.0) * (1.0 - landed);
     vec2 away = pn.xy - uPointer.xy;
     float pd = length(away);
     pn.xy += normalize(away + 1e-4) * smoothstep(1.1, 0.0, pd) * 0.55 * uPointerWeight;
@@ -139,33 +144,40 @@ const vertexShader = /* glsl */ `
     float vis = mix(1.0, show, m);
 
     // colour
-    vec3 nameCol = mix(vec3(1.0, 1.0, 1.0), vec3(0.85, 1.0, 0.4), step(0.86, aSeed.x));
+    // white blocks with a slow highlight crossing them, as on the portrait
+    float sweep = exp(-pow((position.x * 0.9 - position.y) - (mod(uTime, 7.0) * 5.0 - 12.0), 2.0) * 0.5);
+    float tone = 0.72 + 0.2 * aSeed.x + 0.35 * sweep;
+    vec3 nameCol = vec3(0.94, 0.97, 1.0) * tone;
     vec3 hitCol = vec3(0.85, 1.0, 0.4);
     vec3 missCol = vec3(1.0, 0.55, 0.38);
     vec3 workCol = vec3(0.56, 0.72, 1.0);
     vec3 pipeCol = t < 0.5 ? workCol : (hit > 0.5 ? hitCol : missCol);
     if (t >= 0.78) pipeCol = hitCol;
     vColor = mix(nameCol, pipeCol, m);
-    vAlpha = mix(0.9, 0.75, m) * vis;
+    float block = step(0.01, aCover);
+    vAlpha = mix(block, 0.75 * vis, m);
+    vSquare = 1.0 - smoothstep(0.05, 0.4, m);
 
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mv;
-    float size = mix(2.0, 3.1, m) * (0.6 + aSeed.y * 0.8) * vis;
-    gl_PointSize = uPixel * size * (9.0 / -mv.z);
+    float dot = uPixel * 3.1 * (0.6 + aSeed.y * 0.8) * vis * (9.0 / -mv.z);
+    float square = uCell / -mv.z * (0.28 + 0.48 * aCover + 0.08 * sweep) * block;
+    gl_PointSize = mix(dot, square, vSquare);
   }
 `;
 
 const fragmentShader = /* glsl */ `
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vSquare;
   void main() {
     float d = length(gl_PointCoord - 0.5);
     float a = smoothstep(0.5, 0.0, d);
-    gl_FragColor = vec4(vColor * 1.25, a * a * vAlpha);
+    gl_FragColor = vec4(vColor * mix(1.25, 1.0, vSquare), mix(a * a, 1.0, vSquare) * vAlpha);
   }
 `;
 
-export function createPipelineScene(mount: HTMLElement, state: SceneState, fontFamily: string, onFirstFrame?: () => void) {
+export function createPipelineScene(mount: HTMLElement, state: SceneState, fontFamily: string, onNameReady?: () => void) {
   const mobile = mount.clientWidth < 700;
   const navigatorInfo = navigator as Navigator & { deviceMemory?: number };
   const lowPower = mobile || (navigator.hardwareConcurrency ?? 8) <= 4 || (navigatorInfo.deviceMemory ?? 8) <= 4;
@@ -182,6 +194,7 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
   const name = sampleName(count, mobile, fontFamily);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(name.positions, 3));
+  geometry.setAttribute("aCover", new THREE.BufferAttribute(name.cover, 1));
   const seeds = new Float32Array(count * 4);
   for (let i = 0; i < seeds.length; i += 1) seeds[i] = Math.random();
   geometry.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 4));
@@ -194,6 +207,7 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
     uLoad: { value: state.load },
     uBoot: { value: 0 },
     uPixel: { value: 1 },
+    uCell: { value: 1 },
     uPointer: { value: new THREE.Vector3(99, 99, 0) },
     uPointerWeight: { value: 1 },
   };
@@ -207,22 +221,11 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
   });
   scene.add(new THREE.Points(geometry, material));
 
-  // Solid letters behind the particles: the name is readable from the first frame.
-  const plateTexture = new THREE.CanvasTexture(name.plate.canvas);
-  plateTexture.colorSpace = THREE.SRGBColorSpace;
-  plateTexture.anisotropy = 4;
-  const plateGeometry = new THREE.PlaneGeometry(name.plate.width, name.plate.height);
-  const plateMaterial = new THREE.MeshBasicMaterial({ map: plateTexture, transparent: true, depthWrite: false, fog: false });
-  const plate = new THREE.Mesh(plateGeometry, plateMaterial);
-  plate.position.set(name.plate.x, name.plate.y, -0.02);
-  plate.renderOrder = -1;
-  scene.add(plate);
-
   // --- stage hardware: gate rings, worker rails, floor grid, ambient dust ---
   const structure = new THREE.Group();
   scene.add(structure);
   const ringMat = (color: number, opacity: number) => new THREE.LineBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending });
-  const disposables: { dispose(): void }[] = [geometry, material, plateTexture, plateGeometry, plateMaterial];
+  const disposables: { dispose(): void }[] = [geometry, material];
   const ringMaterials: THREE.LineBasicMaterial[] = [];
 
   const ring = (x: number, radius: number, color: number) => {
@@ -325,6 +328,7 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
     const tanHalf = Math.tan((FOV * Math.PI) / 360);
     fitZ = Math.max(9, (name.worldWidth * 0.62) / (tanHalf * aspect));
     wideZ = Math.min(60, Math.max(15, 8.4 / (tanHalf * aspect)));
+    uniforms.uCell.value = (name.cell * h * pr) / (2 * tanHalf);
     uniforms.uPixel.value = pr * (h / 800) * (isMobile ? 1.15 : 1);
   };
   const resizeObserver = new ResizeObserver(resize);
@@ -368,9 +372,7 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
     const targetMorph = morphAt(progSmooth.v);
     morphSmooth.v += (targetMorph - morphSmooth.v) * Math.min(1, dt * 3.2);
     loadSmooth.v += (state.load - loadSmooth.v) * Math.min(1, dt * 4);
-    uniforms.uBoot.value = smooth(0, 1.1, introElapsed);
-    plateMaterial.opacity = 1 - smooth(0.02, 0.4, morphSmooth.v);
-    plate.visible = plateMaterial.opacity > 0.01;
+    uniforms.uBoot.value = Math.min(1, introElapsed / 1.2);
     uniforms.uMorph.value = morphSmooth.v;
     uniforms.uLoad.value = loadSmooth.v;
 
@@ -404,11 +406,11 @@ export function createPipelineScene(mount: HTMLElement, state: SceneState, fontF
     (railMat as THREE.LineBasicMaterial).opacity = 0.28 * smooth(0.42, 0.78, morphSmooth.v);
     grid.material.opacity = 0.55 * smooth(0.35, 0.7, morphSmooth.v);
     dust.rotation.y += dt * 0.01;
-    bloom.strength = 0.16 + morphSmooth.v * 0.76;
+    bloom.strength = 0.1 + morphSmooth.v * 0.82;
     bloom.threshold = 0.38 - morphSmooth.v * 0.16;
 
     composer.render();
-    if (onFirstFrame) { onFirstFrame(); onFirstFrame = undefined; }
+    if (onNameReady && introElapsed > 1.1) { onNameReady(); onNameReady = undefined; }
     frame = requestAnimationFrame(render);
   };
   const kick = () => { if (!frame && running && onScreen) { clock.getDelta(); frame = requestAnimationFrame(render); } };

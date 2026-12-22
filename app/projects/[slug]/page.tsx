@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 const DEMOS: Record<Demo, { title: string; body: string; view: React.ReactNode }> = {
   fog: { title: "Delay the first train.", body: "Drag the delay and watch the time you have left to change trains.", view: <FogConnection /> },
-  tax: { title: "Walk into the wall.", body: "Drag the income past ₹12 lakh and look at what the next ₹1,000 costs.", view: <TaxWall /> },
+  tax: { title: "Walk into a wall.", body: "Pick a wall, or drag the income, and look at what the next ₹1,000 costs.", view: <TaxWall /> },
   titan: { title: "The run that changed it.", body: "The keep-alive result, from the benchmark table in the repository.", view: <TitanTerminal /> },
   ledger: { title: "Try to pay twice.", body: "Send a transfer, drop the connection and retry. Then turn the keys off and do it again.", view: <LedgerDemo /> },
 };

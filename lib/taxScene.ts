@@ -3,18 +3,16 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { MAX_LAKH, WALL_END_LAKH, WALL_LAKH, taxLakh, taxZone } from "./tax";
+import { WALLS, incomeAt, nextThousandCosts, positionOf, wallAt } from "./tax";
 
 export type TaxState = {
   /** 0..1 scroll progress */
   progress: number;
-  /** 0..1 position along the income axis */
+  /** 0..1 position along the squeezed income axis (see incomeAt) */
   income: number;
   /** is the AI layer (Bedrock) available? */
   ai: boolean;
 };
-
-const MAX_TAX = taxLakh(MAX_LAKH);
 
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -23,9 +21,11 @@ const smooth = (a: number, b: number, x: number) => {
 
 const LIME = 0xd9ff67, BLUE = 0x90b9ff, ORANGE = 0xff966f, RED = 0xff5a3c, WHITE = 0xe6eef7;
 
-const CH = { x0: -14, w: 10, h: 5 };
-const cx = (lakh: number) => CH.x0 + (lakh / MAX_LAKH) * CH.w;
-const cy = (tax: number) => (tax / MAX_TAX) * CH.h;
+const CH = { x0: -14.4, w: 11.4, h: 5 };
+/** x is a position along the squeezed income axis; y is the share of the next ₹1,000 that goes to tax. */
+const cx = (position: number) => CH.x0 + position * CH.w;
+const cy = (share: number) => share * CH.h * 0.92;
+const shareAt = (position: number) => nextThousandCosts(incomeAt(position)) / 1000;
 
 function makeLabel(text: string, color: string, height = 0.55) {
   const canvas = document.createElement("canvas");
@@ -64,45 +64,45 @@ export function createTaxScene(mount: HTMLElement, state: TaxState) {
   track(grid.geometry); track(grid.material as THREE.Material);
   add(grid);
 
-  // ================= CHART: tax vs income, as a 3D bar field =================
-  const BARS = 60;
+  // ================= CHART: how much of the next rupee goes to tax =================
+  const BARS = 100;
   const barGeo = track(new THREE.BoxGeometry(1, 1, 1));
   barGeo.translate(0, 0.5, 0);
-  const barMat = additive(BLUE, 0.085);
+  const barMat = additive(0xffffff, 0.13);
   const bars = new THREE.InstancedMesh(barGeo, barMat, BARS);
   const m4 = new THREE.Matrix4();
   const barW = CH.w / BARS;
+  const barColour = new THREE.Color();
   for (let i = 0; i < BARS; i += 1) {
-    const lakh = ((i + 0.5) / BARS) * MAX_LAKH;
-    const h = Math.max(0.02, cy(taxLakh(lakh)));
-    m4.compose(new THREE.Vector3(cx(lakh), 0, 0), new THREE.Quaternion(), new THREE.Vector3(barW * 0.8, h, 1.3));
+    const at = (i + 0.5) / BARS;
+    const inWall = !!wallAt(incomeAt(at));
+    m4.compose(new THREE.Vector3(cx(at), 0, 0), new THREE.Quaternion(), new THREE.Vector3(barW * 0.82, Math.max(0.03, cy(shareAt(at))), inWall ? 1 : 0.5));
     bars.setMatrixAt(i, m4);
+    bars.setColorAt(i, barColour.setHex(inWall ? RED : BLUE).multiplyScalar(inWall ? 1 : 0.7));
   }
   add(bars);
 
-  // the curve itself: flat to ₹12L, near-vertical through marginal relief, then the ordinary slabs
+  // outline along the tops
   const path = new THREE.CurvePath<THREE.Vector3>();
-  const stops = [WALL_LAKH, WALL_END_LAKH];
-  for (let l = 0; l <= MAX_LAKH + 1e-6; l += 0.5) stops.push(l);
-  const pts = [...new Set(stops)].sort((p, q) => p - q).map((l) => new THREE.Vector3(cx(l), cy(taxLakh(l)), 0));
+  const pts: THREE.Vector3[] = [];
+  let previous = shareAt(0);
+  for (let i = 0; i <= 400; i += 1) {
+    const share = shareAt(i / 400);
+    if (Math.abs(share - previous) > 1e-3) pts.push(new THREE.Vector3(cx(i / 400), cy(previous), 0));
+    if (i === 0 || i === 400 || Math.abs(share - previous) > 1e-3) pts.push(new THREE.Vector3(cx(i / 400) + 1e-3, cy(share), 0));
+    previous = share;
+  }
   for (let i = 0; i < pts.length - 1; i += 1) path.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
-  add(new THREE.Mesh(track(new THREE.TubeGeometry(path, 500, 0.045, 6)), additive(LIME, 0.9)));
-  add(new THREE.Mesh(track(new THREE.TubeGeometry(path, 200, 0.14, 6)), additive(LIME, 0.07)));
+  add(new THREE.Mesh(track(new THREE.TubeGeometry(path, 900, 0.045, 6)), additive(LIME, 0.9)));
+  add(new THREE.Mesh(track(new THREE.TubeGeometry(path, 500, 0.13, 6)), additive(LIME, 0.06)));
 
   // axes
   const axisPts = [new THREE.Vector3(CH.x0, 0, 0), new THREE.Vector3(CH.x0 + CH.w + 0.4, 0, 0), new THREE.Vector3(CH.x0, 0, 0), new THREE.Vector3(CH.x0, CH.h + 0.6, 0)];
   add(new THREE.LineSegments(track(new THREE.BufferGeometry().setFromPoints(axisPts)), lineMat(0x7d93b5, 0.7)));
 
-  // the rebate wall: a zone with a width, not a single line
-  const wallX = (cx(WALL_LAKH) + cx(WALL_END_LAKH)) / 2;
-  const wallMat = additive(RED, 0.16);
-  const wallGeo = track(new THREE.BoxGeometry(cx(WALL_END_LAKH) - cx(WALL_LAKH), CH.h + 0.4, 2.2));
-  const wall = new THREE.Mesh(wallGeo, wallMat);
-  wall.position.set(wallX, (CH.h + 0.4) / 2, 0);
-  add(wall);
-  const wallEdge = new THREE.LineSegments(track(new THREE.EdgesGeometry(wallGeo)), lineMat(RED, 0.7));
-  wallEdge.position.copy(wall.position);
-  add(wallEdge);
+  // the line every wall crosses: all of the next rupee
+  const fullPts = [new THREE.Vector3(CH.x0, cy(1), 0), new THREE.Vector3(CH.x0 + CH.w + 0.4, cy(1), 0)];
+  add(new THREE.Line(track(new THREE.BufferGeometry().setFromPoints(fullPts)), lineMat(RED, 0.45)));
 
   // marker (the taxpayer)
   const markerMat = additive(WHITE, 1);
@@ -125,11 +125,12 @@ export function createTaxScene(mount: HTMLElement, state: TaxState) {
     sprites.push({ sprite: l.sprite, height: h });
     return l.sprite;
   };
-  label("TAXABLE INCOME →", "#9fb2c4", cx(MAX_LAKH * 0.5), -0.75, 0.8, 0.45);
-  label("TAX ↑", "#9fb2c4", CH.x0 - 0.2, CH.h + 1.1, 0, 0.45);
-  [0, 4, 8, 12, 16, 20, 24].forEach((l) => label(l === 0 ? "₹0" : `${l}L`, l === WALL_LAKH ? "#ff7a5c" : "#6f8398", cx(l), -0.35, 0.7, 0.36));
-  label("THE REBATE WALL", "#ff7a5c", wallX, CH.h + 1.35, 0, 0.5);
-  label("FY 2026–27 · new regime", "#8494a2", cx(MAX_LAKH * 0.5), -1.25, 0.8, 0.32);
+  label("TAXABLE INCOME →", "#9fb2c4", cx(0.5), -0.95, 0.8, 0.42);
+  label("FY 2026–27 · new regime", "#8494a2", cx(0.5), -1.45, 0.8, 0.32);
+  label("TAX ON YOUR NEXT ₹100", "#9fb2c4", CH.x0 + 1.5, CH.h + 1.3, 0, 0.42);
+  label("₹100", "#ff7a5c", CH.x0 - 0.6, cy(1), 0, 0.36);
+  label("₹0", "#6f8398", CH.x0 - 0.4, 0.1, 0, 0.36);
+  WALLS.forEach((w) => label(w.name, "#ff7a5c", cx((positionOf(w.start) + positionOf(w.end)) / 2), cy(1.04) + 0.45, 0, 0.5));
 
   // ================= ARCHITECTURE =================
   const AX = 4;
@@ -249,6 +250,7 @@ export function createTaxScene(mount: HTMLElement, state: TaxState) {
   let frame = 0, running = true, onScreen = true, elapsed = 0;
   const clock = new THREE.Clock();
   const prog = { v: 0 }, inc = { v: state.income }, aiAmt = { v: state.ai ? 1 : 0 };
+  const height = { v: 0 };
   const tmp = new THREE.Vector3();
   const colA = new THREE.Color(), colB = new THREE.Color();
 
@@ -263,16 +265,17 @@ export function createTaxScene(mount: HTMLElement, state: TaxState) {
     aiAmt.v += ((state.ai ? 1 : 0) - aiAmt.v) * Math.min(1, dt * 6);
 
     // marker rides the curve
-    const lakh = inc.v * MAX_LAKH;
-    const mx = cx(lakh), my = cy(taxLakh(lakh));
+    height.v += (cy(shareAt(inc.v)) - height.v) * Math.min(1, dt * 14);
+    const mx = cx(inc.v), my = height.v;
     marker.position.set(mx, my, 0);
     const pos = dropGeo.attributes.position as THREE.BufferAttribute;
     pos.setXYZ(0, mx, 0, 0); pos.setXYZ(1, mx, my, 0); pos.needsUpdate = true;
-    const colour = { free: LIME, wall: RED, past: ORANGE }[taxZone(lakh)];
+    const inWall = !!wallAt(incomeAt(inc.v));
+    const colour = inWall ? RED : LIME;
     markerMat.color.setHex(colour);
     dropMat.color.setHex(colour);
     marker.scale.setScalar(1 + Math.sin(elapsed * 6) * 0.12);
-    wallMat.opacity = 0.12 + Math.sin(elapsed * 2.2) * 0.04 + (Math.abs(lakh - WALL_LAKH) < 1.2 ? 0.14 : 0);
+    barMat.opacity = 0.13 + (inWall ? 0.05 + Math.sin(elapsed * 9) * 0.02 : 0);
 
     // architecture emphasis by stage + AI availability
     const eCalc = smooth(0.3, 0.42, prog.v) * (1 - smooth(0.54, 0.6, prog.v));

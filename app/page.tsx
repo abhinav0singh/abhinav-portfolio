@@ -48,7 +48,7 @@ export default function Home() {
           <div className="page-shell proof-grid">
             <div><strong><CountUp to={13.8} decimals={1} suffix="×" /></strong><span>faster TitanServer after keep-alive</span></div>
             <div><strong><CountUp to={1.1} decimals={1} suffix="M" /></strong><span>train stops cleaned for Fog Mode</span></div>
-            <div><strong><CountUp to={79} /></strong><span>automated checks in TaxSaathi</span></div>
+            <div><strong><CountUp to={120} /></strong><span>automated checks in TaxSaathi</span></div>
             <div><strong><CountUp to={8.64} decimals={2} /></strong><span>CGPA out of 10</span></div>
           </div>
         </section>

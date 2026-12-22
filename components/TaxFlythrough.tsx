@@ -1,25 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { MAX_LAKH, nextThousandCosts, rupees, taxLakh, taxZone } from "@/lib/tax";
+import { WALLS, incomeAt, nextThousandCosts, positionOf, rupees, taxLakh, wallAt } from "@/lib/tax";
 import type { TaxState } from "@/lib/taxScene";
 import { useFlythrough, type Step } from "./useFlythrough";
 
 const STEPS: Step[] = [
-  { from: 0.04, to: 0.28, tag: "01 · the rebate wall", title: "It’s a wall, not a cliff.", body: "You pay no tax up to ₹12 lakh. Then, until about ₹12.7 lakh, marginal relief takes roughly a rupee of tax for every extra rupee you earn. TaxSaathi shows you where you stand." },
-  { from: 0.3, to: 0.54, tag: "02 · deterministic core", title: "The maths never touches AI.", body: "The calculate Lambda is pure JavaScript: no AI, no database, no network calls. 79 automated checks cover the maths and the fallbacks." },
+  { from: 0.04, to: 0.28, tag: "01 · the walls", title: "There are four walls.", body: "At ₹12 lakh the rebate ends. At ₹50 lakh, ₹1 crore and ₹2 crore the surcharge goes up. Just past each one, almost every extra rupee you earn goes to tax. TaxSaathi shows which wall is yours." },
+  { from: 0.3, to: 0.54, tag: "02 · deterministic core", title: "The maths never touches AI.", body: "The calculate Lambda is pure JavaScript: no AI, no database, no network calls. 120 automated checks cover the maths, the fallbacks and the page itself." },
   { from: 0.56, to: 0.78, tag: "03 · AI at the edges", title: "AI explains. It never decides.", body: "Bedrock turns “I earn 12 lakhs freelancing” into form fields, and phrases answers from a reference table. If it is slow or down, you get the reference text itself." },
 ];
 
 const autoIncome = (p: number) => {
   const t = Math.min(1, Math.max(0, (p - 0.03) / 0.24));
-  return 0.06 + 0.9 * (t * t * (3 - 2 * t));
+  return 0.02 + 0.94 * t;
 };
 
 export default function TaxFlythrough({ live, repo, image, tabs }: { live: string; repo: string; image: string; tabs: React.ReactNode }) {
-  const stateRef = useRef<TaxState>({ progress: 0, income: 0.06, ai: true });
-  const sliderRef = useRef(12.1 / MAX_LAKH);
-  const [income, setIncome] = useState(12.1 / MAX_LAKH);
+  const stateRef = useRef<TaxState>({ progress: 0, income: 0.02, ai: true });
+  const sliderRef = useRef(positionOf(51));
+  const [income, setIncome] = useState(positionOf(51));
   const [ai, setAi] = useState(true);
 
   useEffect(() => { sliderRef.current = income; }, [income]);
@@ -44,19 +44,20 @@ export default function TaxFlythrough({ live, repo, image, tabs }: { live: strin
     if (stateRef.current.progress >= 0.8) stateRef.current.income = income;
   }, [income]);
 
-  const lakh = income * MAX_LAKH;
+  const lakh = Math.round(incomeAt(income) * 100) / 100;
   const tax = taxLakh(lakh);
-  const zone = taxZone(lakh);
+  const wall = wallAt(lakh);
+  const next = WALLS.find((w) => lakh <= w.start);
 
   return (
-    <section ref={sectionRef} className={`cinema rail-fly cinema-${mode}`} id="products" aria-label="Shipped products: TaxSaathi architecture and rebate wall">
+    <section ref={sectionRef} className={`cinema rail-fly cinema-${mode}`} id="products" aria-label="Shipped products: TaxSaathi architecture and tax walls">
       <div className="cinema-sticky">
         <div ref={mountRef} className="cinema-canvas" aria-hidden="true" />
         <div className="cinema-vignette" aria-hidden="true" />
         {tabs}
 
         <div className="rail-static-copy">
-          <h2>TaxSaathi — the rebate wall, made visible.</h2>
+          <h2>TaxSaathi — the tax walls, made visible.</h2>
           <p>A serverless AWS tax calculator. Deterministic calculation stays separate from the AI-assisted parsing and explanation paths, with a graceful fallback when AI is unavailable.</p>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={image} alt="TaxSaathi landing page" />
@@ -82,11 +83,11 @@ export default function TaxFlythrough({ live, repo, image, tabs }: { live: strin
           </div>
           <div className="finale-console">
             <label htmlFor="income-slider"><span>taxable income</span><b>{rupees(lakh)}</b></label>
-            <input id="income-slider" type="range" min="10" max="16" step="0.02" value={lakh} onChange={(e) => setIncome(Number(e.target.value) / MAX_LAKH)} />
+            <input id="income-slider" type="range" min="0" max="1" step="0.002" value={income} aria-valuetext={rupees(lakh)} onChange={(e) => setIncome(Number(e.target.value))} />
             <div className="finale-stats">
               <div><strong>{rupees(tax)}</strong><span>tax with cess</span></div>
-              <div><strong style={{ color: zone === "wall" ? "var(--orange)" : undefined }}>₹{nextThousandCosts(lakh).toLocaleString("en-IN")}</strong><span>tax on next ₹1,000</span></div>
-              <div><strong>{{ free: "before", wall: "inside", past: "past" }[zone]}</strong><span>the wall</span></div>
+              <div><strong style={{ color: wall ? "var(--orange)" : undefined }}>₹{nextThousandCosts(lakh).toLocaleString("en-IN")}</strong><span>tax on next ₹1,000</span></div>
+              <div><strong>{wall ? wall.name : next ? next.name : "none"}</strong><span>{wall ? "you’re inside" : "next wall"}</span></div>
             </div>
             <button type="button" className={`ai-toggle ${ai ? "is-on" : ""}`} onClick={() => setAi((v) => !v)} aria-pressed={ai}>
               <i /> AI layer (Bedrock): {ai ? "online" : "offline — fallback active"}

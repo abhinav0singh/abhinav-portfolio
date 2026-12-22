@@ -1,117 +1,186 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { projects } from "@/data/projects";
 import ProjectVisual from "./ProjectVisual";
 
-const pad = (n: number) => String(n).padStart(2, "0");
+const N = projects.length;
+const mod = (v: number) => ((v % N) + N) % N;
+/** Shortest way round the ring, in cards. */
+const around = (v: number) => { const m = mod(v); return m > N / 2 ? m - N : m; };
 
 /**
- * A native, snapping horizontal strip. Touch, trackpad and keyboard scrolling come from
- * the browser, so the page never gets stuck under the pointer. Mouse drag is added on top.
+ * An endless ring of cards. `position` is a plain number that keeps growing or shrinking;
+ * wrapping happens only when cards are placed, so there is no first or last card.
  */
 export default function ProjectDeck() {
   const track = useRef<HTMLUListElement>(null);
-  const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null);
+  const motion = useRef({ position: 0, target: 0, frame: 0, last: 0 });
+  const drag = useRef<{ x: number; y: number; from: number; at: number; speed: number; lastX: number; moved: boolean } | null>(null);
   const [active, setActive] = useState(0);
 
-  const cards = () => Array.from(track.current?.children ?? []) as HTMLElement[];
-  const leftOf = (card: HTMLElement) => card.offsetLeft - (cards()[0]?.offsetLeft ?? 0);
+  const place = useCallback(() => {
+    const { position } = motion.current;
+    Array.from(track.current?.children ?? []).forEach((el, i) => {
+      const d = around(i - position);
+      const card = el as HTMLElement;
+      card.style.setProperty("--d", d.toFixed(4));
+      card.style.setProperty("--far", Math.abs(d).toFixed(4));
+      card.style.zIndex = String(100 - Math.round(Math.abs(d) * 10));
+      card.style.pointerEvents = Math.abs(d) > 2.4 ? "none" : "";
+    });
+    setActive(mod(Math.round(position)));
+  }, []);
+
+  const run = useCallback(() => {
+    const m = motion.current;
+    if (m.frame) return;
+    m.last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - m.last) / 1000);
+      m.last = now;
+      const gap = m.target - m.position;
+      m.position = Math.abs(gap) < 0.0008 ? m.target : m.position + gap * (1 - Math.exp(-dt * 7.5));
+      place();
+      m.frame = m.position === m.target && !drag.current ? 0 : requestAnimationFrame(tick);
+    };
+    m.frame = requestAnimationFrame(tick);
+  }, [place]);
+
+  const goBy = useCallback((steps: number) => {
+    const m = motion.current;
+    m.target = Math.round(m.target) + steps;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { m.position = m.target; place(); } else run();
+  }, [place, run]);
+  const goTo = (index: number) => goBy(around(index - Math.round(motion.current.target)));
 
   useEffect(() => {
     const el = track.current;
     if (!el) return;
-    let frame = 0;
-    const measure = () => {
-      frame = 0;
-      let best = 0;
-      let distance = Infinity;
-      cards().forEach((card, i) => {
-        const d = Math.abs(leftOf(card) - el.scrollLeft);
-        if (d < distance) { distance = d; best = i; }
-      });
-      setActive(best);
-    };
-    const onScroll = () => { if (!frame) frame = requestAnimationFrame(measure); };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => { el.removeEventListener("scroll", onScroll); cancelAnimationFrame(frame); };
-  }, []);
+    const m = motion.current;
+    const spacing = () => (el.firstElementChild as HTMLElement).offsetWidth * 0.85;
 
-  const go = (index: number) => {
-    const card = cards()[Math.min(projects.length - 1, Math.max(0, index))];
-    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (card) track.current?.scrollTo({ left: leftOf(card), behavior: calm ? "auto" : "smooth" });
-  };
-
-  const onDown = (e: React.PointerEvent) => {
-    if (e.pointerType !== "mouse" || e.button !== 0 || !track.current) return;
-    drag.current = { x: e.clientX, left: track.current.scrollLeft, moved: false };
-  };
-  useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const d = drag.current;
-      if (!d || !track.current) return;
+      if (!d) return;
       const dx = e.clientX - d.x;
-      if (Math.abs(dx) > 6) { d.moved = true; track.current.dataset.dragging = "true"; }
-      if (d.moved) track.current.scrollLeft = d.left - dx;
+      if (!d.moved && Math.abs(dx) > 7 && Math.abs(dx) > Math.abs(e.clientY - d.y)) { d.moved = true; el.dataset.dragging = "true"; run(); }
+      if (!d.moved) return;
+      const now = performance.now();
+      d.speed = d.speed * 0.6 + ((e.clientX - d.lastX) / Math.max(1, now - d.at)) * 0.4;
+      d.lastX = e.clientX;
+      d.at = now;
+      m.target = d.from - dx / spacing();
     };
-    const onUp = (e: PointerEvent) => {
+    const onUp = () => {
       const d = drag.current;
-      if (!d || !track.current) return;
-      delete track.current.dataset.dragging;
+      if (!d) return;
+      delete el.dataset.dragging;
       if (d.moved) {
-        const dx = e.clientX - d.x;
-        const start = cards().reduce((best, card, i, all) => (Math.abs(leftOf(card) - d.left) < Math.abs(leftOf(all[best]) - d.left) ? i : best), 0);
-        const step = Math.max(1, Math.round(Math.abs(dx) / (cards()[0]?.offsetWidth ?? 1)));
-        if (Math.abs(dx) > 40) go(start + (dx < 0 ? step : -step)); else go(start);
+        const flick = performance.now() - d.at < 80 ? (d.speed * 140) / spacing() : 0;
+        const travelled = m.target - d.from;
+        let end = Math.round(m.target - flick);
+        if (end === Math.round(d.from) && Math.abs(travelled) > 0.12) end += Math.sign(travelled);
+        m.target = end;
+        run();
       }
-      // keep the flag until the click that follows this release has been handled
+      // keep `moved` until the click that follows this release has been handled
       window.setTimeout(() => { drag.current = null; }, 0);
     };
+
+    // sideways trackpad scrolling turns the ring; vertical scrolling always belongs to the page
+    let settle = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      m.target += e.deltaX / spacing();
+      run();
+      window.clearTimeout(settle);
+      settle = window.setTimeout(() => { m.target = Math.round(m.target); run(); }, 130);
+    };
+
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
+    el.addEventListener("wheel", onWheel, { passive: false });
     return () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
+      el.removeEventListener("wheel", onWheel);
+      window.clearTimeout(settle);
+      cancelAnimationFrame(m.frame);
+      m.frame = 0;
     };
-  }, []);
+  }, [run]);
+
+  const indexOf = (target: EventTarget) => Array.from(track.current?.children ?? []).findIndex((c) => c.contains(target as Node));
 
   return (
     <section className="projects-section" id="archive" aria-labelledby="projects-title">
       <div className="page-shell section-intro">
         <span className="section-number">02 / Projects</span>
         <h2 id="projects-title">Pick one.<br /><span>See how it works.</span></h2>
-        <p>Open any card for the full story: the problem, how it works step by step, and where it still falls short.</p>
+        <p>Spin through them, then open one for the full story: the problem, how it works step by step, and where it still falls short.</p>
       </div>
 
-      <ul ref={track} className="pdeck" onPointerDown={onDown} onDragStart={(e) => e.preventDefault()} onClickCapture={(e) => { if (drag.current?.moved) { e.preventDefault(); e.stopPropagation(); } }}>
-        {projects.map((p, i) => (
-          <li key={p.slug} className={`pcard deck-${p.tone}`} data-active={i === active}>
-            <ProjectVisual project={p} sizes="(max-width: 840px) 86vw, 560px" />
-            <div className="pcard-body">
-              <span className="pcard-meta">{p.type} · {p.language} · {p.updated}</span>
-              <h3><a className="pcard-open" href={`/projects/${p.slug}`} target="_blank" rel="noopener">{p.name}<span className="sr-only"> — how it works (opens in a new tab)</span></a></h3>
-              <p>{p.summary}</p>
-              <div className="pcard-foot">
-                <span className="pcard-cta" aria-hidden="true">How it works <b>→</b></span>
-                <span className="pcard-links">
-                  {p.live && <a href={p.live} target="_blank" rel="noreferrer" aria-label={`${p.name} live demo`}>Live ↗</a>}
-                  <a href={p.repo} target="_blank" rel="noreferrer" aria-label={`${p.name} source code`}>Code ↗</a>
-                </span>
-              </div>
-            </div>
-          </li>
-        ))}
-      </ul>
+      <div className="pdeck-stage">
+        <ul
+          ref={track}
+          className="pdeck"
+          onPointerDown={(e) => {
+            if (e.pointerType === "mouse" && e.button !== 0) return;
+            drag.current = { x: e.clientX, y: e.clientY, from: motion.current.target, at: performance.now(), speed: 0, lastX: e.clientX, moved: false };
+          }}
+          onDragStart={(e) => e.preventDefault()}
+          onClickCapture={(e) => {
+            const index = indexOf(e.target);
+            const dragged = drag.current?.moved;
+            if (!dragged && (index < 0 || index === active)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (!dragged) goTo(index);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowRight") { e.preventDefault(); goBy(1); }
+            if (e.key === "ArrowLeft") { e.preventDefault(); goBy(-1); }
+          }}
+          onFocusCapture={(e) => {
+            const index = indexOf(e.target);
+            if (index >= 0 && index !== active && (e.target as HTMLElement).matches(":focus-visible")) goTo(index);
+          }}
+        >
+          {projects.map((p, i) => {
+            const d = around(i);
+            return (
+              <li key={p.slug} className={`pcard deck-${p.tone}`} data-active={i === active} style={{ "--d": d, "--far": Math.abs(d), zIndex: 100 - Math.abs(d) * 10 } as React.CSSProperties}>
+                <ProjectVisual project={p} sizes="(max-width: 840px) 80vw, 560px" />
+                <div className="pcard-body">
+                  <span className="pcard-meta">{p.type} · {p.language} · {p.updated}</span>
+                  <h3><a className="pcard-open" href={`/projects/${p.slug}`} target="_blank" rel="noopener">{p.name}<span className="sr-only"> — how it works (opens in a new tab)</span></a></h3>
+                  <p>{p.summary}</p>
+                  <div className="pcard-foot">
+                    <span className="pcard-cta" aria-hidden="true">How it works <b>→</b></span>
+                    <span className="pcard-links">
+                      {p.live && <a href={p.live} target="_blank" rel="noreferrer" aria-label={`${p.name} live demo`}>Live ↗</a>}
+                      <a href={p.repo} target="_blank" rel="noreferrer" aria-label={`${p.name} source code`}>Code ↗</a>
+                    </span>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
 
       <div className="page-shell pdeck-controls">
-        <button type="button" onClick={() => go(active - 1)} disabled={active === 0} aria-label="Previous project">←</button>
-        <div className="pdeck-progress" aria-hidden="true"><i style={{ width: `${((active + 1) / projects.length) * 100}%` }} /></div>
-        <span aria-live="polite" aria-label={`Project ${active + 1} of ${projects.length}`}>{pad(active + 1)} / {pad(projects.length)}</span>
-        <button type="button" onClick={() => go(active + 1)} disabled={active === projects.length - 1} aria-label="Next project">→</button>
+        <button type="button" onClick={() => goBy(-1)} aria-label="Previous project">←</button>
+        <div className="pdeck-dots">
+          {projects.map((p, i) => <button key={p.slug} type="button" aria-label={`Show ${p.name}`} aria-current={i === active} onClick={() => goTo(i)} />)}
+        </div>
+        <button type="button" onClick={() => goBy(1)} aria-label="Next project">→</button>
       </div>
+      <p className="sr-only" aria-live="polite">{projects[active].name}, project {active + 1} of {N}</p>
     </section>
   );
 }
