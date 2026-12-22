@@ -433,3 +433,4 @@ section[id] { scroll-margin-top: 0; }
 /* ================= BLOCK PORTRAIT ================= */
 .block-portrait { display: block; width: min(100%, 400px); margin: 18px auto 0; cursor: pointer; touch-action: pan-y; }
 .profile-note .profile-quote { margin-top: 26px; }
+.proof-grid strong span { color: inherit; font: inherit; letter-spacing: inherit; }
